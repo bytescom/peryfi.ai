@@ -1,0 +1,231 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Profile {
+  id           String    @id @db.Uuid
+  email        String?
+  fullName     String?   @map("full_name")
+  avatarUrl    String?   @map("avatar_url")
+  currency     String    @default("INR")
+  locale       String    @default("en-IN")
+  onboarded    Boolean   @default(false)
+  isAnonymous  Boolean   @default(false) @map("is_anonymous")
+  authProvider String    @default("google") @map("auth_provider")
+  lastActiveAt DateTime? @default(now()) @map("last_active_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@map("profiles")
+}
+
+model UserSetting {
+  userId                 String   @id @map("user_id") @db.Uuid
+  theme                  String   @default("light")
+  hapticFeedback         Boolean  @default(true) @map("haptic_feedback")
+  animationsEnabled      Boolean  @default(true) @map("animations_enabled")
+  defaultTransactionType String   @default("expense") @map("default_transaction_type")
+  screenshotBlock        Boolean  @default(false) @map("screenshot_block")
+  autoLockSeconds        Int      @default(0) @map("auto_lock_seconds")
+  biometricUnlock        Boolean  @default(false) @map("biometric_unlock")
+  notifyDaily            Boolean  @default(false) @map("notify_daily")
+  notifyDailyTime        String   @default("20:00") @map("notify_daily_time")
+  notifyBills            Boolean  @default(true) @map("notify_bills")
+  notifyRecurring        Boolean  @default(true) @map("notify_recurring")
+  notifyBudgetAlert      Boolean  @default(true) @map("notify_budget_alert")
+  currency               String   @default("INR")
+  baseCurrency           String   @default("INR") @map("base_currency")
+  exchangeRate           Float    @default(1) @map("exchange_rate")
+  exchangeRateDate       String?  @map("exchange_rate_date")
+  exchangeRateCustom     Boolean  @default(false) @map("exchange_rate_custom")
+  createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@map("user_settings")
+}
+
+model Account {
+  id             String    @id
+  userId         String    @map("user_id") @db.Uuid
+  name           String
+  type           String    @default("cash")
+  initialBalance BigInt    @default(0) @map("initial_balance")
+  currency       String    @default("INR")
+  color          String    @default("#2F6B45")
+  icon           String    @default("wallet")
+  archivedAt     DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  @@index([userId, updatedAt], map: "idx_accounts_user_updated")
+  @@map("accounts")
+}
+
+model Category {
+  id        String    @id
+  userId    String    @map("user_id") @db.Uuid
+  name      String
+  type      String
+  icon      String
+  color     String
+  isDefault Boolean   @default(false) @map("is_default")
+  hidden    Boolean   @default(false)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  @@index([userId, updatedAt], map: "idx_categories_user_updated")
+  @@map("categories")
+}
+
+model Transaction {
+  id          String    @id
+  userId      String    @map("user_id") @db.Uuid
+  accountId   String    @map("account_id")
+  categoryId  String?   @map("category_id")
+  type        String
+  amount      BigInt
+  date        String
+  merchant    String?
+  note        String?
+  toAccountId String?   @map("to_account_id")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  @@index([userId, updatedAt], map: "idx_transactions_user_updated")
+  @@index([userId, date], map: "idx_transactions_user_date")
+  @@map("transactions")
+}
+
+model Budget {
+  id         String    @id
+  userId     String    @map("user_id") @db.Uuid
+  categoryId String    @map("category_id")
+  month      String
+  limitPaise BigInt    @map("limit_paise")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  deletedAt  DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  @@index([userId, updatedAt], map: "idx_budgets_user_updated")
+  @@map("budgets")
+}
+
+model Goal {
+  id          String    @id
+  userId      String    @map("user_id") @db.Uuid
+  name        String
+  targetPaise BigInt    @map("target_paise")
+  savedPaise  BigInt    @default(0) @map("saved_paise")
+  targetDate  String    @map("target_date")
+  accountId   String    @map("account_id")
+  imageUrl    String?   @map("image_url")
+  category    String?
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  @@index([userId, updatedAt], map: "idx_goals_user_updated")
+  @@map("goals")
+}
+
+model RecurringRule {
+  id         String    @id
+  userId     String    @map("user_id") @db.Uuid
+  name       String
+  amount     BigInt
+  interval   String
+  nextDue    String    @map("next_due")
+  active     Boolean   @default(true)
+  kind       String
+  accountId  String    @map("account_id")
+  categoryId String?   @map("category_id")
+  type       String    @default("expense")
+  merchant   String?
+  note       String?
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  deletedAt  DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  @@index([userId, updatedAt], map: "idx_recurring_rules_user_updated")
+  @@map("recurring_rules")
+}
+
+model Loan {
+  id        String    @id
+  userId    String    @map("user_id") @db.Uuid
+  direction String
+  name      String
+  amount    BigInt
+  note      String?
+  settledAt DateTime? @map("settled_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  @@index([userId, updatedAt], map: "idx_loans_user_updated")
+  @@map("loans")
+}
+
+model Attachment {
+  id            String    @id
+  userId        String    @map("user_id") @db.Uuid
+  transactionId String    @map("transaction_id")
+  fileName      String    @map("file_name")
+  fileSize      BigInt    @default(0) @map("file_size")
+  contentType   String    @map("content_type")
+  storagePath   String?   @map("storage_path")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  deletedAt     DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  @@index([userId, updatedAt], map: "idx_attachments_user_updated")
+  @@index([userId, transactionId], map: "idx_attachments_user_tx")
+  @@map("attachments")
+}
+
+model ActivityLog {
+  id        String   @id
+  userId    String   @map("user_id") @db.Uuid
+  title     String
+  detail    String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([userId, createdAt], map: "idx_activity_logs_user_created")
+  @@map("activity_logs")
+}
+
+model AiConversation {
+  id        String      @id
+  userId    String      @map("user_id") @db.Uuid
+  title     String?
+  mode      String      @default("assistant")
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime    @default(now()) @map("updated_at") @db.Timestamptz(6)
+  deletedAt DateTime?   @map("deleted_at") @db.Timestamptz(6)
+  messages  AiMessage[]
+
+  @@index([userId, updatedAt], map: "idx_ai_conversations_user_updated")
+  @@map("ai_conversations")
+}
+
+model AiMessage {
+  id             String         @id
+  conversationId String         @map("conversation_id")
+  userId         String         @map("user_id") @db.Uuid
+  sender         String
+  content        String
+  citations      Json?
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  conversation   AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt], map: "idx_ai_messages_conv_created")
+  @@index([userId], map: "idx_ai_messages_user_id")
+  @@map("ai_messages")
+}

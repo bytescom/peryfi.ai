@@ -1,0 +1,263 @@
+@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@200..800&display=swap');
+
+/*
+ * Web mirror of the Peryfi design palette.
+ * Every token here matches `Theme.colors` in src/constants/theme.ts —
+ * keep both files in sync. Use kebab-case equivalents of the TS keywords.
+ */
+:root {
+  --font-display: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, Courier New, monospace;
+  --font-rounded: 'SF Pro Rounded', 'Hiragino Maru Gothic ProN', Meiryo, 'MS PGothic', sans-serif;
+  --font-serif: Georgia, 'Times New Roman', serif;
+
+  /* ── Brand ─────────────────────────────────────────────── */
+  --color-primary: #055437;
+  --color-primary-deep: #061B0A;
+  --color-primary-light: #DCF7EB;
+  --color-accent: #017444;
+  --color-accent-deep: #04422B;
+  --color-growth-deep: #005E31;
+  --color-growth: #0BBA7A;
+  --color-growth-bright: #01DA7F;
+  --color-growth-tint: #ECFEF7;
+
+  /* ── Text ──────────────────────────────────────────────── */
+  --color-text: #17201A;
+  --color-text-dark: #0F172A;
+  --color-text-ink: #1E293B;
+  --color-text-slate: #334155;
+  --color-text-steel: #475569;
+  --color-text-subtle: #64748B;
+  --color-text-dusk: #5C7188;
+  --color-text-muted: #5C635E;
+  --color-text-graphite: #5A6860;
+  --color-text-bark: #4A554E;
+  --color-text-charcoal: #38433C;
+  --color-placeholder: #94A3B8;
+  --color-placeholder-faint: #A0A9A2;
+  --color-text-rust: #8A4A28;
+
+  /* ── Surfaces ──────────────────────────────────────────── */
+  --color-background: #E2EBE3;
+  --color-background-muted: #D6E2D8;
+  --color-card: #FFFFFF;
+  --color-surface-faint: #F8FAFC;
+  --color-surface-slate: #F1F5F9;
+  --color-surface-cool: #EEF2F6;
+  --color-surface-frost: #EDF2F7;
+  --color-surface-snow: #FCFDFB;
+  --color-surface-oat: #F3EFEA;
+
+  /* ── Sage washes ───────────────────────────────────────── */
+  --color-sage-mist: #F5F7F3;
+  --color-sage-wash: #F8FAF7;
+  --color-sage-fog: #F4F7F4;
+  --color-sage-pearl: #F7F9F5;
+  --color-sage-moss: #F0F3EC;
+  --color-sage-tint: #E4EFE9;
+  --color-sage-tint-border: #CCE2D5;
+  --color-sage-soft: #E6ECE8;
+  --color-sage-line: #E2ECE4;
+  --color-sage-willow: #EEF2EE;
+  --color-sage-willow-border: #DFE5DF;
+  --color-sage-fern: #EAF5EE;
+  --color-sage-cloud: #E5EFE7;
+
+  /* ── Neutrals ──────────────────────────────────────────── */
+  --color-white: #FFFFFF;
+  --color-black: #000000;
+
+  /* ── Borders ───────────────────────────────────────────── */
+  --color-border: #D6E0D7;
+  --color-border-light: #E2EBE3;
+  --color-border-muted: #E4E9E2;
+  --color-border-faint: #F0F0F0;
+
+  /* ── Finance semantics ─────────────────────────────────── */
+  --color-income: #16A34A;
+  --color-expense: #DC2626;
+  --color-danger: #D9573F;
+  --color-amber: #E5A93A;
+  --color-warning-bg: #F6E4DC;
+  --color-warning-text: #8A3B2B;
+  --color-success-tint: #EAF3EC;
+  --color-danger-tint: #FEE2E2;
+  --color-amber-tint: #FEF3C7;
+
+  /* ── Mint (savings & transfer success) ─────────────────── */
+  --color-mint-wash: #F0FDF4;
+  --color-mint-tint: #DCFCE7;
+  --color-mint-edge: #86EFAC;
+  --color-mint-strong: #15803D;
+  --color-mint-deep: #166534;
+
+  /* ── Status ────────────────────────────────────────────── */
+  --color-status-coral-bg: #F2DDD6;
+  --color-status-amber-bg: #FCF4E4;
+  --color-status-blue: #2563EB;
+  --color-status-blue-bg: #EFF6FF;
+  --color-danger-edge: #FECACA;
+  --color-danger-ink: #B91C1C;
+  --color-danger-wash: #FDECE8;
+
+  /* ── Hero ──────────────────────────────────────────────── */
+  --color-hero-gradient-start: #003821;
+  --color-hero-gradient-end: #061B0A;
+  --color-hero-glass: rgba(255, 255, 255, 0.12);
+  --color-hero-glass-border: rgba(255, 255, 255, 0.18);
+  --color-hero-text-muted: #86988A;
+  --color-hero-delta-text: #01DA7F;
+
+  /* ── AI ────────────────────────────────────────────────── */
+  --color-ai-ink: #1E5E4B;
+  --color-ai-muted: #5C6A60;
+  --color-ai-placeholder: #8C948E;
+  --color-ai-subtle: #8A998F;
+  --color-ai-mist: #D7EBDC;
+  --color-ai-mist-mid: #CAE4D1;
+  --color-ai-mist-deep: #BCDDC5;
+  --color-ai-mist-line: #66A37A;
+  --color-ai-mist-edge: #5C9B70;
+  --color-ai-mist-ring: #4A8E5F;
+  --color-ai-glow: #EBF6EE;
+  --color-ai-glow-edge: #3C8252;
+
+  /* ── Scrims & overlays ─────────────────────────────────── */
+  --color-scrim-deep: #061B0A;
+  --color-scrim-strong: #05200E;
+
+  /* ── Charts ────────────────────────────────────────────── */
+  --color-chart-reference-line: rgba(122, 128, 123, 0.3);
+  --color-chart-grid-soft: #CBD5E1;
+  --color-chart-steel: #7C95B6;
+  --color-chart-gray: #6B7280;
+  --color-chart-orange: #F97316;
+  --color-chart-gold: #EAB308;
+  --color-chart-amber: #F59E0B;
+  --color-chart-amber-deep: #D97706;
+  --color-chart-amber-dark: #B45309;
+  --color-chart-amber-tint: #FDE68A;
+  --color-chart-amber-ink: #92400E;
+  --color-chart-emerald: #10B981;
+  --color-chart-green: #22C55E;
+  --color-chart-lime: #A3E635;
+  --color-chart-teal: #14B8A6;
+  --color-chart-teal-deep: #0D9488;
+  --color-chart-teal-ink: #0F766E;
+  --color-chart-cyan: #06B6D4;
+  --color-chart-blue: #3B82F6;
+  --color-chart-blue-light: #60A5FA;
+  --color-chart-blue-soft: #93C5FD;
+  --color-chart-blue-faint: #BFDBFE;
+  --color-chart-blue-tint: #DBEAFE;
+  --color-chart-sky: #0284C7;
+  --color-chart-sky-bright: #0EA5E9;
+  --color-chart-indigo: #6366F1;
+  --color-chart-indigo-deep: #4F46E5;
+  --color-chart-indigo-vivid: #5B37EB;
+  --color-chart-indigo-soft: #A79AF3;
+  --color-chart-indigo-tint: #CDC5F8;
+  --color-chart-indigo-ring: #D4CCF7;
+  --color-indigo-tint: #EEF2FF;
+  --color-chart-violet: #8B5CF6;
+  --color-chart-purple: #A855F7;
+  --color-chart-pink: #EC4899;
+  --color-chart-rose: #F43F5E;
+  --color-chart-rose-deep: #E11D48;
+  --color-chart-red: #EF4444;
+
+  /* ── Category palette ──────────────────────────────────── */
+  --color-cat-food: #2F6B45;
+  --color-cat-food-bg: #D9EBDD;
+  --color-cat-transport: #3E7A55;
+  --color-cat-transport-bg: #E4F0E7;
+  --color-cat-shopping: #1B3A28;
+  --color-cat-shopping-bg: #E7EEE9;
+  --color-cat-bills: #5C8A6A;
+  --color-cat-bills-bg: #E8F2EB;
+  --color-cat-fun: #6E947C;
+  --color-cat-fun-bg: #EEF4F0;
+  --color-cat-health: #8A3B2B;
+  --color-cat-health-bg: #F6E4DC;
+
+  /* ── Merchant brands ───────────────────────────────────── */
+  --color-brand-amazon: #FF9900;
+  --color-brand-swiggy: #FC8019;
+  --color-brand-zomato: #E23744;
+  --color-brand-netflix: #E50914;
+  --color-brand-netflix-dark: #770000;
+  --color-brand-spotify: #1DB954;
+  --color-brand-spotify-bright: #1ED760;
+  --color-brand-red: #FF0000;
+  --color-brand-youtube-deep: #FA0F00;
+  --color-brand-apple: #A2AAAD;
+  --color-brand-google-blue: #4285F4;
+  --color-brand-google-green: #34A853;
+  --color-brand-google-yellow: #FBBC05;
+  --color-brand-google-red: #EA4335;
+  --color-brand-starbucks: #00704A;
+  --color-brand-starbucks-deep: #006241;
+  --color-brand-blinkit: #F7CB15;
+  --color-brand-dmart: #2E7D32;
+  --color-brand-walmart: #FFC220;
+  --color-brand-airbnb: #FF5A5F;
+  --color-brand-pay-pal: #003087;
+  --color-brand-pay-pal-blue: #0070BA;
+  --color-brand-pay-pal-sky: #0079C1;
+  --color-brand-phone-pe: #5F259F;
+  --color-brand-paytm: #00B9F1;
+  --color-brand-paytm-navy: #002E6E;
+  --color-brand-shell: #FFD700;
+  --color-brand-magenta: #FF00BF;
+  --color-chip-sky: #56B4D3;
+  --color-chip-forest: #05200E;
+  --color-chip-pine: #034425;
+  --color-brand-figma-blue: #1ABCFE;
+  --color-brand-figma-green: #0ACF83;
+  --color-brand-figma-orange: #FF7262;
+  --color-brand-figma-red: #F24E1E;
+  --color-brand-figma-purple: #A259FF;
+
+  /* ── Icon accents ──────────────────────────────────────── */
+  --color-icon-fallback: #8E8E93;
+  --color-icon-mocha: #8A6B53;
+}
+
+html,
+body {
+  background-color: #0D1310;
+  margin: 0;
+  padding: 0;
+  height: 100%;
+}
+
+html,
+body,
+input,
+textarea,
+button {
+  font-family: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+input,
+textarea,
+select,
+button,
+[contenteditable="true"] {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+input:focus,
+textarea:focus,
+select:focus,
+button:focus,
+[contenteditable="true"]:focus,
+*:focus,
+*:focus-visible,
+*:focus-within {
+  outline: none !important;
+  box-shadow: none !important;
+}

@@ -1,0 +1,112 @@
+{
+  "expo": {
+    "name": "peryfi.ai",
+    "slug": "peryfi-ai",
+    "description": "Track expenses, manage budgets, monitor savings goals and understand your money.",
+    "version": "0.1.0",
+    "runtimeVersion": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "scheme": "peryfi",
+    "userInterfaceStyle": "light",
+    "web": {
+      "favicon": "./public/favicon.png",
+      "bundler": "metro"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.bytescom.peryfi",
+      "icon": "./assets/icon.png",
+      "buildNumber": "1"
+    },
+    "android": {
+      "package": "com.bytescom.peryfi",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#358F58",
+        "backgroundImage": "./assets/adaptive-icon-background.png",
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "monochromeImage": "./assets/adaptive-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "peryfi.ai accesses your photos to attach receipts and documents.",
+          "cameraPermission": "peryfi.ai uses your camera to scan and capture paper receipts."
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#14291C",
+          "image": "./assets/splash-transparent.png",
+          "imageWidth": 200,
+          "resizeMode": "contain"
+        }
+      ],
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": "peryfi.ai uses Face ID to unlock your money."
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "peryfi.ai uses Face ID to unlock your money."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#1B3A28",
+          "defaultChannel": "reminders"
+        }
+      ],
+      "expo-sharing",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "buildArchs": [
+              "arm64-v8a"
+            ],
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true
+          }
+        }
+      ],
+      [
+        "react-native-nitro-google-signin",
+        {
+          "iosUrlScheme": "com.googleusercontent.apps.PLACEHOLDER-IOS-CLIENT-ID"
+        }
+      ],
+      "expo-image",
+      "expo-font",
+      [
+        "expo-status-bar",
+        {
+          "style": "dark"
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    },
+    "extra": {
+      "router": {}
+    }
+  }
+}

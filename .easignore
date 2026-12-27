@@ -1,0 +1,56 @@
+# Dependencies
+node_modules/
+
+# Expo & Web builds
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Version Control & IDEs
+.git/
+.vscode/
+.cursor/
+.claude/
+.agent/
+
+# Development, Test & Backend Folders
+backend/
+supabase/
+prisma/
+prisma.config.ts
+guide/
+test/
+docs/
+coverage/
+landing/
+
+# Root Documentation & Tooling Metadata
+*.md
+LICENSE
+.env.example
+eslint.config.js
+
+# Generated native directories (Continuous Native Generation)
+/android
+/ios
+
+# Native, Signing & Cache files
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+.metro-health-check*
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+.DS_Store
+*.pem
+*.tsbuildinfo
+
+# Local environment files (Configured in eas.json)
+.env
+.env*.local

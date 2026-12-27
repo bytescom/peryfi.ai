@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 170" fill="none">
+  <defs>
+    <radialGradient id="heroGlow" cx="50%" cy="50%" rx="50%" ry="50%">
+      <stop offset="0%" stop-color="#D9EBDD" stop-opacity="0.9" />
+      <stop offset="100%" stop-color="#D9EBDD" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <circle cx="140" cy="85" r="84" fill="url(#heroGlow)" />
+  <path d="M30 150C14 142 6 126 10 110C26 114 38 128 34 150Z" fill="#1B3A28" fill-opacity="0.2" />
+  <path d="M250 150C266 142 274 126 270 110C254 114 242 128 246 150Z" fill="#1B3A28" fill-opacity="0.2" />
+  <path d="M46 85H70" stroke="#1B3A28" stroke-opacity="0.35" stroke-width="2" stroke-dasharray="3 5" stroke-linecap="round" />
+  <path d="M210 85H234" stroke="#1B3A28" stroke-opacity="0.35" stroke-width="2" stroke-dasharray="3 5" stroke-linecap="round" />
+  <g transform="translate(10,0)">
+    <path d="M92 118C74 118 62 105 62 90C62 76 73 65 87 64C91 46 107 34 126 34C146 34 161 47 164 64C180 64 194 76 194 91C194 106 182 118 166 118Z" fill="#1B3A28" fill-opacity="0.1" />
+    <path d="M92 112C74 112 62 99 62 84C62 70 73 59 87 58C91 40 107 28 126 28C146 28 161 41 164 58C180 58 194 70 194 85C194 100 182 112 166 112Z" fill="#FFFFFF" stroke="#1B3A28" stroke-opacity="0.3" stroke-width="2" />
+  </g>
+  <circle cx="138" cy="76" r="22" fill="#2E7D32" fill-opacity="0.12" />
+  <g transform="translate(124.8 62.8) scale(1.1)" stroke="#2E7D32" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+    <path d="M21 3v5h-5" />
+    <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+    <path d="M8 16H3v5" />
+  </g>
+  <rect x="4" y="57" width="38" height="56" rx="10" fill="#FFFFFF" stroke="#1B3A28" stroke-width="2.4" />
+  <rect x="8" y="64" width="30" height="42" rx="6" fill="#D9EBDD" fill-opacity="0.5" />
+  <path d="M17 61H29" stroke="#1B3A28" stroke-width="2" stroke-linecap="round" />
+  <path d="M258 58L278 66V86C278 100 270 110 258 116C246 110 238 100 238 86V66Z" fill="#1B3A28" />
+  <rect x="250" y="83" width="16" height="14" rx="3.5" fill="#FFFFFF" />
+  <path d="M253 83V79a5 5 0 0 1 10 0V83" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" />
+  <circle cx="258" cy="89.5" r="1.6" fill="#1B3A28" />
+</svg>

@@ -1,0 +1,2 @@
+# Keep shell hooks executable-safe across platforms (CRLF breaks `#!/bin/sh`)
+scripts/githooks/** text eol=lf
