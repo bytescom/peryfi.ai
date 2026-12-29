@@ -389,7 +389,6 @@ export function AIScreen() {
         visible={quickSheetOpen}
         onClose={() => setQuickSheetOpen(false)}
         onOpenRoute={(route) => router.push(route as Href)}
-        onRunPrompt={(prompt) => handleSend(prompt)}
       />
     </View>
   );

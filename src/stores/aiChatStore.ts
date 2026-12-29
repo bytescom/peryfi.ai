@@ -3,6 +3,12 @@ import { useFinanceStore } from './useFinanceStore';
 import { animationsOn } from '@/utils/motion';
 import { generateUUID } from '@/utils/uuid';
 import { generateAssistantReply } from '@/features/ai/utils/localAssistant';
+import {
+  DEFAULT_CHAT_MODEL,
+  SARVAM_TOKEN_FACTORY_MODELS,
+  fetchAvailableModels,
+  type SarvamModelInfo,
+} from '@/lib/aiClient';
 import type {
   AIChatMessage,
   AIConversationThread,
@@ -14,7 +20,12 @@ interface AiChatState {
   activeThreadId: string | null;
   mode: AssistantMode;
   isTyping: boolean;
+  selectedModel: string;
+  availableModels: SarvamModelInfo[];
+  sarvamConfigured: boolean | null;
   setMode: (mode: AssistantMode) => void;
+  setSelectedModel: (modelId: string) => void;
+  refreshAvailableModels: () => Promise<void>;
   startNewChat: (mode?: AssistantMode) => void;
   selectThread: (threadId: string) => void;
   deleteThread: (threadId: string) => void;
@@ -38,6 +49,32 @@ export const useAiChatStore = create<AiChatState>((set, get) => ({
   activeThreadId: null,
   mode: 'assistant',
   isTyping: false,
+  selectedModel: DEFAULT_CHAT_MODEL,
+  availableModels: SARVAM_TOKEN_FACTORY_MODELS,
+  sarvamConfigured: null,
+
+  setSelectedModel: (modelId) => {
+    const clean = modelId.trim();
+    if (!clean) return;
+    set({ selectedModel: clean });
+  },
+
+  refreshAvailableModels: async () => {
+    try {
+      const result = await fetchAvailableModels();
+      const models =
+        result.models.length > 0 ? result.models : SARVAM_TOKEN_FACTORY_MODELS;
+      const current = get().selectedModel;
+      const hasCurrent = models.some((m) => m.id === current);
+      set({
+        availableModels: models,
+        sarvamConfigured: result.sarvamConfigured,
+        selectedModel: hasCurrent ? current : result.defaultChatModel,
+      });
+    } catch {
+      set({ sarvamConfigured: false });
+    }
+  },
 
   setMode: (mode) => {
     set((state) => {
@@ -192,6 +229,7 @@ export const useAiChatStore = create<AiChatState>((set, get) => ({
           categories: finance.categories,
           cycleStartDay: finance.cycleStartDay,
           history: priorHistory,
+          model: get().selectedModel,
         }),
         delayPromise,
       ]);

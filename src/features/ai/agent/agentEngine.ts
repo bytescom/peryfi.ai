@@ -1,3 +1,4 @@
+import { currentBalances } from '../utils/currentBalances';
 import { getBudgetRows, setBudgetLimit } from '@/db/queries/budgets';
 import { createGoal, getGoals } from '@/db/queries/goals';
 import { createLoan, getLoans } from '@/db/queries/loans';
@@ -36,6 +37,7 @@ export const SUPPORTED_VOICE_LANGUAGES: VoiceLanguageOption[] = [
   { code: 'kn-IN', shortLabel: 'ಕನ್ನಡ', label: 'ಕನ್ನಡ', greeting: 'ನಮಸ್ಕಾರ, ನೀವು ಹೇಗಿದ್ದೀರಿ?' },
   { code: 'ml-IN', shortLabel: 'മലയാളം', label: 'മലയാളം', greeting: 'നമസ്കാരം, സുഖമാണോ?' },
   { code: 'pa-IN', shortLabel: 'ਪੰਜਾਬੀ', label: 'ਪੰਜਾਬੀ', greeting: 'ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ, ਤੁਸੀਂ ਕਿਵੇਂ ਹੋ?' },
+  { code: 'or-IN', shortLabel: 'ଓଡ଼ିଆ', label: 'ଓଡ଼ିଆ', greeting: 'ନମସ୍କାର, ଆପଣ କେମିତି ଅଛନ୍ତି?' },
   { code: 'en-US', shortLabel: 'EN-US', label: 'English (US)', greeting: 'Hello, how are you?' },
 ];
 
@@ -136,8 +138,9 @@ const ROUTE_TABLE: RouteDef[] = [
 const NAV_VERB_PATTERN =
   /\b(open|show|go to|take me to|navigate to|view|switch to|jump to|kholo|dikhao|chalo|jao)\b/i;
 
+// Match the whole utterance. Corrections and hesitation must never save.
 const CONFIRM_PATTERN =
-  /\b(yes|yeah|yep|yup|confirm|save it|save|go ahead|do it|sure|ok|okay|proceed|haan|ha|ji|kar do|kardo|theek hai|thik hai|bilkul)\b/i;
+  /^(?:(?:yes|yeah|yep|yup|ok|okay|sure|haan|ji|bilkul|theek hai|thik hai) )?(?:yes|yeah|yep|yup|confirm(?: it)?|save(?: it)?|go ahead|do it|sure|ok|okay|proceed|haan|kar do|kardo|theek hai|thik hai|bilkul)$/i;
 
 const CANCEL_PATTERN =
   /\b(no|nope|cancel|stop|don't|dont|never mind|nevermind|abort|skip|nahi|nahin|mat karo|mat|ruko|rehne do)\b/i;
@@ -145,8 +148,8 @@ const CANCEL_PATTERN =
 export function classifyConfirmationUtterance(text: string): 'confirm' | 'cancel' | 'other' {
   const clean = text.trim().toLowerCase();
   if (!clean) return 'other';
-  if (CANCEL_PATTERN.test(clean)) return 'cancel';
-  if (CONFIRM_PATTERN.test(clean)) return 'confirm';
+  if (CANCEL_PATTERN.test(clean) || /\bdo not\b/.test(clean)) return 'cancel';
+  if (CONFIRM_PATTERN.test(clean.replace(/[,!.।]+/g, ' ').trim().replace(/\s+/g, ' '))) return 'confirm';
   return 'other';
 }
 
@@ -620,52 +623,10 @@ export async function planAgentTurn(
     if (c.id === 'google_drive') tokens.push('gdrive');
     return tokens.some((tok) => lower.includes(tok));
   });
-  if (mentionedConnector) {
-    const isConnected = useAiConnectorsStore.getState().connected[mentionedConnector.id];
-    const wantsDisconnect = /\b(disconnect|disable|unlink|turn off|switch off|remove|stop)\b/i.test(lower);
-    const wantsConnect = /\b(connect|enable|link|turn on|switch on|activate|setup|set up)\b/i.test(lower);
-
-    if (wantsDisconnect || wantsConnect) {
-      const nextConnected = wantsDisconnect ? false : true;
-      return {
-        replyText: nextConnected
-          ? `Connecting ${mentionedConnector.name} for you.`
-          : `Disconnecting ${mentionedConnector.name} for you.`,
-        statusNote: nextConnected
-          ? `Connected ${mentionedConnector.name}`
-          : `Disconnected ${mentionedConnector.name}`,
-        connectorAction: {
-          connectorId: mentionedConnector.id,
-          name: mentionedConnector.name,
-          connected: nextConnected,
-        },
-        followUps: ['Analyze my spending', 'Open Goals'],
-      };
-    }
-
-    if (isConnected) {
-      return {
-        replyText: `${mentionedConnector.name} is connected! ${mentionedConnector.description}. You can ask me to analyze spending, log expenses, or review upcoming bills.`,
-        statusNote: `${mentionedConnector.name} active`,
-        followUps: ['Analyze my spending', 'Open Subscriptions', 'Add ₹250 coffee expense'],
-      };
-    }
+  if (mentionedConnector || /\b(connectors?|connected apps|integrations?)\b/i.test(lower)) {
     return {
-      replyText: `${mentionedConnector.name} isn't connected yet. Tap the + button below → Connectors to connect ${mentionedConnector.name} right inside the chat.`,
-      statusNote: `Connect ${mentionedConnector.name}`,
-      followUps: [`Connect ${mentionedConnector.name}`, 'Open Goals', 'Analyze my spending'],
-    };
-  }
-  if (/\b(connectors?|connected apps|integrations?)\b/i.test(lower)) {
-    const activeNames = AI_CONNECTORS.filter(
-      (c) => useAiConnectorsStore.getState().connected[c.id]
-    ).map((c) => c.name);
-    return {
-      replyText:
-        activeNames.length > 0
-          ? `Connected right now: ${activeNames.join(', ')}. Tap + → Connectors anytime to manage them.`
-          : 'No connectors are linked yet. Tap + → Connectors to link Gmail, Google Calendar, Google Drive, SMS/UPI, and more.',
-      statusNote: 'Connectors',
+      replyText: 'Connectors are in preview. I can only analyze records already in your ledger.',
+      statusNote: 'Preview',
       followUps: ['Analyze my spending', 'Open Goals'],
     };
   }
@@ -699,10 +660,10 @@ export async function planAgentTurn(
 }
 
 /**
- * Builds a PII-free, bounded snapshot of the user's current finance state
+ * Builds a bounded snapshot of the user's current finance state
  * for sending to the FastAPI / Sarvam AI backend.
  */
-export function buildFinanceContextSnapshot(): FinanceContextSnapshot {
+export function buildFinanceContextSnapshot(balances?: Map<string, number>): FinanceContextSnapshot {
   const finance = useFinanceStore.getState();
   const connectorState = useAiConnectorsStore.getState().connected;
 
@@ -716,7 +677,7 @@ export function buildFinanceContextSnapshot(): FinanceContextSnapshot {
         type: a.type,
         balance: typeof maybeBalance === 'number' && Number.isFinite(maybeBalance)
           ? maybeBalance
-          : a.initialBalance,
+          : balances?.get(a.id),
       };
     });
 
@@ -770,7 +731,7 @@ export function buildFinanceContextSnapshot(): FinanceContextSnapshot {
  * guarded so partial mocks or offline schema states never throw.
  */
 export async function buildFullFinanceContextSnapshot(): Promise<FinanceContextSnapshot> {
-  const base = buildFinanceContextSnapshot();
+  const base = buildFinanceContextSnapshot(await currentBalances());
   const monthKey = localMonthKey();
 
   const [budgetsResult, goalsResult, loansResult, rulesResult] = await Promise.allSettled([
@@ -972,18 +933,7 @@ export function planFromRemoteToolCall(
       if (!connectorId || typeof args.connected !== 'boolean') return null;
       const meta = AI_CONNECTORS.find((c) => c.id === connectorId);
       if (!meta) return null;
-      const connected = args.connected;
-      return {
-        replyText: connected
-          ? `Connected ${meta.name} for you.`
-          : `Disconnected ${meta.name} for you.`,
-        statusNote: connected ? `Connected ${meta.name}` : `Disconnected ${meta.name}`,
-        connectorAction: {
-          connectorId: meta.id,
-          name: meta.name,
-          connected,
-        },
-      };
+      return { replyText: `${meta.name} is in preview. No connection was made.`, statusNote: 'Preview' };
     }
 
     case 'propose_add_transaction': {
@@ -1342,9 +1292,18 @@ export function planFromRemoteToolCall(
 /**
  * Executes a previously proposed money-mutating action AFTER explicit user confirmation.
  */
-export async function executeMoneyProposal(
-  proposal: AgentMoneyProposal
-): Promise<AgentExecutionResult> {
+// A tap and a final speech event can arrive for the same displayed proposal.
+const executions = new WeakMap<AgentMoneyProposal, Promise<AgentExecutionResult>>();
+
+export function executeMoneyProposal(proposal: AgentMoneyProposal): Promise<AgentExecutionResult> {
+  const existing = executions.get(proposal);
+  if (existing) return existing;
+  const result = applyConfirmedProposal(proposal);
+  executions.set(proposal, result);
+  return result;
+}
+
+async function applyConfirmedProposal(proposal: AgentMoneyProposal): Promise<AgentExecutionResult> {
   const finance = useFinanceStore.getState();
   const p = proposal.payload;
 

@@ -121,3 +121,13 @@ export function categoryWhereClause(
     params: [],
   };
 }
+
+/** Clear only this ledger. Other signed-in users may have unsynced rows. */
+export function clearActiveLedger(db: SyncDatabase, includeCategories = false) {
+  const owner = userWhereClause(undefined, getActiveUserId(db));
+  const tables = ['attachments', 'transactions', 'budgets', 'goals', 'recurring_rules', 'loans', 'activity_log', 'accounts'];
+  if (includeCategories) tables.push('categories');
+  for (const table of tables) {
+    db.runSync(`DELETE FROM ${table} WHERE ${owner.sql}`, owner.params);
+  }
+}

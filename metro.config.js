@@ -1,7 +1,6 @@
 const fs = require('fs');
 const os = require('os');
-const path = require('path');
-const { getSentryExpoConfig } = require('@sentry/react-native/metro');
+const { getDefaultConfig } = require('expo/metro-config');
 
 // Prevent Windows EMFILE (too many open files) and EBUSY errors when Metro bundler
 // performs heavy concurrent disk reads during graph and cache resolution.
@@ -58,7 +57,7 @@ if (fs.promises) {
   if (fs.promises.open) fs.promises.open = withEmfileRetryAsync(fs.promises.open);
 }
 
-const config = getSentryExpoConfig(__dirname);
+const config = getDefaultConfig(__dirname);
 
 // Use child processes instead of unstable worker threads on Windows to prevent
 // jest-worker crashes and deserialization failures during heavy web graph bundling.
@@ -142,38 +141,6 @@ config.resolver.blockList = new RegExp(
     .join('|'),
   'i'
 );
-
-// Silence Metro's repeated "invalid package.json exports" warning caused by
-// @sentry/react-native 8.28's optional require('expo-router/build/global-state/router-store'),
-// which was removed in expo-router 58. Returning an empty module preserves the exact
-// runtime behavior (`mod?.store ?? null` -> `null`) without modifying app code or node_modules.
-const expoRouterStorePath = path.join(
-  __dirname,
-  'node_modules',
-  'expo-router',
-  'build',
-  'global-state',
-  'router-store.js'
-);
-if (!fs.existsSync(expoRouterStorePath)) {
-  const upstreamResolveRequest = config.resolver.resolveRequest;
-  config.resolver.resolveRequest = (context, moduleName, platform, oldMetroModuleName) => {
-    const requested = oldMetroModuleName ?? moduleName;
-    if (
-      requested === 'expo-router/build/global-state/router-store' &&
-      typeof context.originModulePath === 'string' &&
-      context.originModulePath.includes('@sentry')
-    ) {
-      return { type: 'empty' };
-    }
-    if (upstreamResolveRequest) {
-      return oldMetroModuleName
-        ? upstreamResolveRequest(context, moduleName, platform, oldMetroModuleName)
-        : upstreamResolveRequest(context, moduleName, platform);
-    }
-    return context.resolveRequest(context, moduleName, platform);
-  };
-}
 
 // Enhance server middleware for web SQLite SharedArrayBuffer / WASM support
 config.server = config.server || {};

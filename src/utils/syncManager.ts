@@ -576,6 +576,28 @@ export async function syncUserSettings(userId: string, db: SyncDatabase): Promis
   }
 }
 
+// Only acknowledge the version sent, leaving concurrent edits pending.
+function acknowledgeUpload(
+  db: SyncDatabase,
+  table: 'accounts' | 'categories' | 'transactions' | 'budgets' | 'goals' | 'recurring_rules' | 'loans',
+  userId: string,
+  rows: (Record<string, unknown> & { id: string; updated_at: string; sync_status: string })[]
+) {
+  db.withTransactionSync(() => {
+    // Local timestamps can have second precision. Compare the full snapshot too.
+    const current = loadLocalRows(db, table, rows.map(row => row.id), '*');
+    for (const row of rows) {
+      const stored = current.get(row.id);
+      if (!stored || Object.keys(row).some(key => row[key] !== stored[key])) continue;
+      db.runSync(
+        `UPDATE ${table} SET sync_status = 'synced', user_id = ?
+         WHERE id = ? AND updated_at = ? AND sync_status = ? AND (user_id = ? OR user_id IS NULL)`,
+        [userId, row.id, row.updated_at, row.sync_status, userId]
+      );
+    }
+  });
+}
+
 export async function syncAccounts(userId: string, db: SyncDatabase): Promise<void> {
   if (!supabase) return;
   // 1. Upload pending changes for this user (or unassigned records)
@@ -605,12 +627,7 @@ export async function syncAccounts(userId: string, db: SyncDatabase): Promise<vo
     if (uploadError) {
       throw new Error(`accounts upload failed: ${uploadError.message}`);
     }
-    const uploadedIds = pendingAccounts.map((a) => a.id);
-    const placeholders = uploadedIds.map(() => '?').join(', ');
-    db.runSync(
-      `UPDATE accounts SET sync_status = 'synced', user_id = ? WHERE id IN (${placeholders})`,
-      [userId, ...uploadedIds]
-    );
+    acknowledgeUpload(db, 'accounts', userId, pendingAccounts);
     await sampleServerClock('accounts', pendingAccounts);
   }
 
@@ -753,12 +770,7 @@ export async function syncCategories(userId: string, db: SyncDatabase): Promise<
     if (uploadError) {
       throw new Error(`categories upload failed: ${uploadError.message}`);
     }
-    const uploadedIds = pendingCats.map((c) => c.id);
-    const placeholders = uploadedIds.map(() => '?').join(', ');
-    db.runSync(
-      `UPDATE categories SET sync_status = 'synced', user_id = ? WHERE id IN (${placeholders})`,
-      [userId, ...uploadedIds]
-    );
+    acknowledgeUpload(db, 'categories', userId, pendingCats);
   }
 }
 
@@ -792,12 +804,7 @@ export async function syncTransactions(userId: string, db: SyncDatabase): Promis
     if (uploadError) {
       throw new Error(`transactions upload failed: ${uploadError.message}`);
     }
-    const uploadedIds = pendingTxs.map((t) => t.id);
-    const placeholders = uploadedIds.map(() => '?').join(', ');
-    db.runSync(
-      `UPDATE transactions SET sync_status = 'synced', user_id = ? WHERE id IN (${placeholders})`,
-      [userId, ...uploadedIds]
-    );
+    acknowledgeUpload(db, 'transactions', userId, pendingTxs);
   }
 
   // 2. Fetch remote transactions (incrementally, paged)
@@ -867,12 +874,7 @@ export async function syncBudgets(userId: string, db: SyncDatabase): Promise<voi
     if (uploadError) {
       throw new Error(`budgets upload failed: ${uploadError.message}`);
     }
-    const uploadedIds = pendingBudgets.map((b) => b.id);
-    const placeholders = uploadedIds.map(() => '?').join(', ');
-    db.runSync(
-      `UPDATE budgets SET sync_status = 'synced', user_id = ? WHERE id IN (${placeholders})`,
-      [userId, ...uploadedIds]
-    );
+    acknowledgeUpload(db, 'budgets', userId, pendingBudgets);
   }
 
   // 2. Fetch remote budgets (incrementally, paged)
@@ -945,12 +947,7 @@ export async function syncGoals(userId: string, db: SyncDatabase): Promise<void>
     if (uploadError) {
       throw new Error(`goals upload failed: ${uploadError.message}`);
     }
-    const uploadedIds = pendingGoals.map((g) => g.id);
-    const placeholders = uploadedIds.map(() => '?').join(', ');
-    db.runSync(
-      `UPDATE goals SET sync_status = 'synced', user_id = ? WHERE id IN (${placeholders})`,
-      [userId, ...uploadedIds]
-    );
+    acknowledgeUpload(db, 'goals', userId, pendingGoals);
   }
 
   // 2. Fetch remote goals (incrementally, paged)
@@ -1028,12 +1025,7 @@ export async function syncRecurringRules(userId: string, db: SyncDatabase): Prom
     if (uploadError) {
       throw new Error(`recurring_rules upload failed: ${uploadError.message}`);
     }
-    const uploadedIds = pendingRules.map((r) => r.id);
-    const placeholders = uploadedIds.map(() => '?').join(', ');
-    db.runSync(
-      `UPDATE recurring_rules SET sync_status = 'synced', user_id = ? WHERE id IN (${placeholders})`,
-      [userId, ...uploadedIds]
-    );
+    acknowledgeUpload(db, 'recurring_rules', userId, pendingRules);
   }
 
   // 2. Fetch remote recurring rules (incrementally, paged)
@@ -1106,12 +1098,7 @@ export async function syncLoans(userId: string, db: SyncDatabase): Promise<void>
     if (uploadError) {
       throw new Error(`loans upload failed: ${uploadError.message}`);
     }
-    const uploadedIds = pendingLoans.map((l) => l.id);
-    const placeholders = uploadedIds.map(() => '?').join(', ');
-    db.runSync(
-      `UPDATE loans SET sync_status = 'synced', user_id = ? WHERE id IN (${placeholders})`,
-      [userId, ...uploadedIds]
-    );
+    acknowledgeUpload(db, 'loans', userId, pendingLoans);
   }
 
   // 2. Fetch remote loans (incrementally, paged)
@@ -1216,8 +1203,8 @@ export async function syncAttachments(userId: string, db: SyncDatabase): Promise
       db.runSync(
         `UPDATE attachments 
          SET sync_status = 'synced', user_id = ?, storage_path = ?, sync_error = NULL, updated_at = ? 
-         WHERE id = ?`,
-        [userId, storagePath, new Date().toISOString(), att.id]
+         WHERE id = ? AND updated_at = ? AND sync_status = ?`,
+        [userId, storagePath, new Date().toISOString(), att.id, att.updated_at, att.sync_status]
       );
     } catch (err: any) {
       console.warn(`Attachment sync failed for ${att.id}:`, err?.message);
@@ -1253,7 +1240,7 @@ export async function syncAttachments(userId: string, db: SyncDatabase): Promise
       if (delError) {
         throw new Error(`Attachment tombstone update failed: ${delError.message}`);
       }
-      db.runSync(`DELETE FROM attachments WHERE id = ?`, [del.id]);
+      db.runSync(`DELETE FROM attachments WHERE id = ? AND sync_status = 'pending_delete' AND updated_at = ?`, [del.id, del.updated_at]);
     } catch (err: any) {
       console.warn(`Attachment deletion sync failed for ${del.id}:`, err?.message);
     }

@@ -473,28 +473,45 @@ class VoiceEngine {
     }
   }
 
-  sendSessionStart(language: string, financeContext: FinanceContextSnapshot): boolean {
-    return this.sendJson({
+  sendSessionStart(
+    language: string,
+    financeContext?: FinanceContextSnapshot,
+    model?: string
+  ): boolean {
+    const payload: Record<string, unknown> = {
       type: 'session.start',
       language,
-      finance_context: financeContext,
       sample_rate: TARGET_SAMPLE_RATE,
       format: 'pcm16',
-    });
+    };
+    if (financeContext) {
+      payload.finance_context = financeContext;
+    }
+    if (model) {
+      payload.model = model;
+    }
+    return this.sendJson(payload);
   }
 
   sendUtterance(
     text: string,
     language: string,
-    financeContext: FinanceContextSnapshot
+    financeContext?: FinanceContextSnapshot,
+    model?: string
   ): boolean {
     if (!this.isLiveConnected()) return false;
-    return this.sendJson({
+    const payload: Record<string, unknown> = {
       type: 'utterance',
       text,
       language,
-      finance_context: financeContext,
-    });
+    };
+    if (financeContext) {
+      payload.finance_context = financeContext;
+    }
+    if (model) {
+      payload.model = model;
+    }
+    return this.sendJson(payload);
   }
 
   sendBargeIn(): void {
@@ -504,9 +521,13 @@ class VoiceEngine {
     }
   }
 
-  sendLanguageConfig(language: string): void {
+  sendLanguageConfig(language: string, model?: string): void {
     if (this.isLiveConnected()) {
-      this.sendJson({ type: 'config', language });
+      const payload: Record<string, unknown> = { type: 'config', language };
+      if (model) {
+        payload.model = model;
+      }
+      this.sendJson(payload);
     }
   }
 

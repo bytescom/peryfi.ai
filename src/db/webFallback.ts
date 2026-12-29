@@ -11,7 +11,7 @@ function readSnapshot(): MemorySnapshot | undefined {
     if (!raw) return undefined;
     return JSON.parse(raw) as MemorySnapshot;
   } catch {
-    return undefined;
+    throw new Error("Cannot read the saved ledger. Check browser storage before continuing.");
   }
 }
 
@@ -20,30 +20,38 @@ function writeSnapshot(snapshot: MemorySnapshot) {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
   } catch {
-    // A blocked or full store should not crash the preview.
+    throw new Error('Ledger not saved. Free up browser storage and try again.');
   }
 }
 
 export function createWebDbFallback(): SyncDatabase {
   const memory = createMemoryDb(readSnapshot());
-  const persist = () => writeSnapshot(memory.exportSnapshot());
+  let depth = 0;
+  function atomic<T>(task: () => T): T {
+    let result!: T;
+    memory.withTransactionSync(() => {
+      depth++;
+      try {
+        result = task();
+        if (depth === 1) writeSnapshot(memory.exportSnapshot());
+      } finally {
+        depth--;
+      }
+    });
+    return result;
+  }
 
   return {
-    execSync(sql: string) {
-      memory.execSync(sql);
-      persist();
+    execSync(sql) {
+      if (depth) memory.execSync(sql);
+      else atomic(() => memory.execSync(sql));
     },
-    runSync(sql: string, params?: unknown[]) {
-      const result = memory.runSync(sql, params);
-      persist();
-      return result;
+    runSync(sql, params) {
+      return depth ? memory.runSync(sql, params) : atomic(() => memory.runSync(sql, params));
     },
     getAllSync<T>(sql: string, params?: unknown[]) {
       return memory.getAllSync<T>(sql, params);
     },
-    withTransactionSync(task: () => void) {
-      memory.withTransactionSync(task);
-      persist();
-    },
+    withTransactionSync: atomic,
   };
 }

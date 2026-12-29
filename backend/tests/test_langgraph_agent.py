@@ -18,6 +18,7 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from app.agent.graph import (
+    _create_sarvam_llm,
     clear_thread_checkpointer,
     is_thread_paused_for_approval,
     resume_langgraph_approval,
@@ -31,6 +32,11 @@ from app.agent.tools import (
 )
 from app.config import settings
 from app.main import app
+from app.services.sarvam_models import (
+    SARVAM_MODEL_IDS,
+    SARVAM_TOKEN_FACTORY_MODELS,
+    resolve_model_id,
+)
 
 
 SAMPLE_CONTEXT: dict[str, Any] = {
@@ -403,6 +409,193 @@ class TestVoiceWebSocketLangGraphEvents(unittest.TestCase):
                 synced = ws.receive_json()
                 self.assertEqual(synced, {"type": "approval.synced", "approved": True})
                 mock_resume.assert_awaited_once()
+
+    def test_ws_voice_ready_lists_models_and_config_switches_model(self) -> None:
+        captured_models: list[str | None] = []
+
+        async def fake_turn(*args, model=None, on_text_delta=None, **kwargs):
+            captured_models.append(model)
+            if on_text_delta:
+                await on_text_delta("Okay.")
+            from app.agent.graph import AgentTurnOutcome
+
+            return AgentTurnOutcome(text="Okay.", model_used=model)
+
+        async def fake_stream_tts(text_chunks, **kwargs) -> AsyncIterator[tuple[int, str, str]]:
+            async for _ in text_chunks:
+                yield 0, "AUDIO==", "audio/mpeg"
+
+        with (
+            patch.object(settings, "app_env", "development"),
+            patch.object(settings, "dev_auth_bypass", True),
+            patch.object(settings, "sarvam_api_key", "test-key"),
+            patch("app.routers.voice.run_langgraph_turn", side_effect=fake_turn),
+            patch("app.routers.voice.stream_tts_ws", side_effect=fake_stream_tts),
+        ):
+            with self.client.websocket_connect("/ws/voice") as ws:
+                ready = ws.receive_json()
+                self.assertEqual(ready["type"], "ready")
+                self.assertEqual(ready["llm_model"], "sarvam-105b-conversations")
+                self.assertEqual(len(ready["available_models"]), 10)
+                self.assertEqual(set(ready["available_models"]), SARVAM_MODEL_IDS)
+
+                # Switch language + valid model
+                ws.send_json({"type": "config", "language": "hi-IN", "model": "glm5.3-flash"})
+                updated = ws.receive_json()
+                self.assertEqual(
+                    updated,
+                    {"type": "config.updated", "language": "hi-IN", "model": "glm5.3-flash"},
+                )
+
+                ws.send_json({"type": "utterance", "text": "Mera balance?"})
+                while ws.receive_json()["type"] != "tts.done":
+                    pass
+                self.assertEqual(captured_models[-1], "glm5.3-flash")
+
+                # Deprecated/unknown model falls back to default voice model
+                ws.send_json({"type": "config", "model": "sarvam-m"})
+                fallback_update = ws.receive_json()
+                self.assertEqual(
+                    fallback_update,
+                    {
+                        "type": "config.updated",
+                        "language": "hi-IN",
+                        "model": "sarvam-105b-conversations",
+                    },
+                )
+
+                # Per-utterance override wins
+                ws.send_json({"type": "utterance", "text": "Quick check", "model": "qwen38-27b"})
+                while ws.receive_json()["type"] != "tts.done":
+                    pass
+                self.assertEqual(captured_models[-1], "qwen38-27b")
+
+
+class TestTokenFactoryV2Models(unittest.TestCase):
+    EXPECTED_IDS = [
+        "sarvam-105b-conversations",
+        "sarvam-105b",
+        "deepseekv4.1-flash-1017-interactive",
+        "deepseekv4.1-flash-1017",
+        "deepseekv4.1-flash-1214",
+        "glm5.3",
+        "glm5.3-flash",
+        "gemma4",
+        "qwen38-27b",
+        "kimi-k3.1-pro",
+    ]
+
+    def setUp(self) -> None:
+        self.client = TestClient(app)
+
+    def test_models_endpoint_returns_all_10_models_without_auth(self) -> None:
+        res = self.client.get("/api/v1/models")
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertTrue(body["success"])
+        data = body["data"]
+        self.assertTrue(data["base_url"].endswith("/v2"))
+        self.assertEqual(data["default_chat_model"], "sarvam-105b")
+        self.assertEqual(data["default_voice_model"], "sarvam-105b-conversations")
+        self.assertEqual(data["stt_model"], "saaras:v4")
+        self.assertEqual(data["tts_model"], "bulbul:v4-flash")
+        self.assertEqual(data["tts_speaker"], "shubh_enhi_ads")
+        self.assertEqual(len(data["models"]), 10)
+        self.assertEqual([m["id"] for m in data["models"]], self.EXPECTED_IDS)
+        for model in data["models"]:
+            for key in (
+                "id",
+                "label",
+                "provider",
+                "category",
+                "context_window",
+                "supports_tools",
+                "voice_ready",
+                "description",
+            ):
+                self.assertIn(key, model)
+            self.assertTrue(model["voice_ready"])
+
+    def test_health_includes_model_metadata(self) -> None:
+        res = self.client.get("/health")
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertEqual(body["active_chat_model"], "sarvam-105b")
+        self.assertEqual(body["active_voice_model"], "sarvam-105b-conversations")
+        self.assertEqual(body["stt_model"], "saaras:v4")
+        self.assertEqual(body["tts_model"], "bulbul:v4-flash")
+        self.assertEqual(body["available_models_count"], 10)
+
+    def test_resolve_model_id_valid_and_fallback(self) -> None:
+        self.assertEqual(len(SARVAM_TOKEN_FACTORY_MODELS), 10)
+        for model_id in self.EXPECTED_IDS:
+            self.assertEqual(resolve_model_id(model_id, "chat"), model_id)
+            self.assertEqual(resolve_model_id(model_id, "voice"), model_id)
+            self.assertEqual(resolve_model_id(f"  {model_id}  ", "chat"), model_id)
+
+        for invalid in (None, "", "   ", "sarvam-m", "unknown-model-xyz"):
+            self.assertEqual(resolve_model_id(invalid, "chat"), settings.sarvam_llm_model)
+            self.assertEqual(resolve_model_id(invalid, "voice"), settings.sarvam_live_llm_model)
+
+    def test_create_sarvam_llm_uses_resolved_model(self) -> None:
+        llm = _create_sarvam_llm("chat", "thread-1", model="kimi-k3.1-pro")
+        self.assertEqual(llm.model_name, "kimi-k3.1-pro")
+        fallback_llm = _create_sarvam_llm("voice", "thread-2", model="sarvam-m")
+        self.assertEqual(fallback_llm.model_name, settings.sarvam_live_llm_model)
+
+    def test_chat_endpoint_forwards_model_and_returns_model_used(self) -> None:
+        from app.agent.graph import AgentTurnOutcome
+
+        mock_outcome = AgentTurnOutcome(text="Hi there.", model_used="gemma4")
+        captured: dict[str, Any] = {}
+
+        async def fake_turn(**kwargs: Any) -> AgentTurnOutcome:
+            captured.update(kwargs)
+            return mock_outcome
+
+        with (
+            patch.object(settings, "app_env", "development"),
+            patch.object(settings, "dev_auth_bypass", True),
+            patch.object(settings, "sarvam_api_key", "test-key"),
+            patch("app.routers.chat.run_langgraph_turn", side_effect=fake_turn),
+        ):
+            res = self.client.post(
+                "/api/v1/chat",
+                json={
+                    "messages": [{"sender": "user", "content": "Summarize my spending"}],
+                    "model": "gemma4",
+                },
+            )
+            self.assertEqual(res.status_code, 200)
+            body = res.json()
+            self.assertTrue(body["success"])
+            self.assertEqual(body["data"]["model_used"], "gemma4")
+            self.assertEqual(captured.get("model"), "gemma4")
+            self.assertEqual(captured.get("mode"), "chat")
+
+
+
+class ApprovalTests(unittest.IsolatedAsyncioTestCase):
+    async def test_owner_key_and_repeated_decisions(self):
+        from fastapi import HTTPException
+        from app.auth import AuthenticatedUser
+        from app.routers.agents import _remember, _regex_propose, execute_action
+        from app.schemas import ActionConfirmRequest
+
+        owner = AuthenticatedUser(id="owner")
+        proposal = _remember(_regex_propose("Set budget to 500", owner.id), owner.id)
+        decision = ActionConfirmRequest(
+            proposal_id=proposal.proposal_id, idempotency_key=proposal.idempotency_key, approved=True
+        )
+        with self.assertRaises(HTTPException):
+            await execute_action(decision, AuthenticatedUser(id="other"))
+        with self.assertRaises(HTTPException):
+            await execute_action(decision.model_copy(update={"idempotency_key": "wrong"}), owner)
+        result = await execute_action(decision, owner)
+        self.assertEqual(result.data.action_type, "adjust_budget")
+        self.assertEqual(result, await execute_action(decision, owner))
+        with self.assertRaises(HTTPException):
+            await execute_action(decision.model_copy(update={"approved": False}), owner)
 
 
 if __name__ == "__main__":

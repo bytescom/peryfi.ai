@@ -1,6 +1,6 @@
 # peryfi.ai
 
-Offline-first, voice-first agentic personal finance app built with Expo SDK 58, React Native 0.88, TypeScript 6, Supabase, `expo-sqlite`, Prisma 7 (CLI), and a Python FastAPI backend scaffold for Sarvam AI.
+Voice-first agentic personal finance app built with Expo SDK 58, React Native 0.88, TypeScript 6, Supabase, `expo-sqlite`, Prisma 7 (CLI), and a Python FastAPI backend scaffold for Sarvam AI.
 
 ## Key Features
 
@@ -9,7 +9,7 @@ Offline-first, voice-first agentic personal finance app built with Expo SDK 58, 
 - **Voice-First Agentic AI:**
   - **Single tap** the waveform button → half-to-full Weather-style Liquid Glass chat sheet with `peryfi.ai ⌄` mode/history sheet and `+ Tools & Connectors` (`Gmail`, `Google Calendar`, `Google Drive`, `SMS & UPI Alerts`, `Bank Statement`, `WhatsApp Receipts`, plus all 8 Money Tools).
   - **Double-click** or **press & hold** → full-screen emerald-edge Live Voice portal with 4-edge glow, orbiting scanner beam, collapsing dark finance action cards, auto native language detection, tap-to-interrupt captions, and confirmation-gated money actions.
-- **Offline-First & Cloud Sync:** Local `expo-sqlite` ledger paired with Supabase Auth, Postgres RLS (13 tables), and private `receipts` Storage bucket.
+- **Local Storage & Cloud Sync:** Local `expo-sqlite` ledger paired with Supabase Auth, Postgres RLS (13 tables), and private `receipts` Storage bucket.
 
 ## Quick Start
 

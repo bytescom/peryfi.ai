@@ -1,3 +1,5 @@
+import { currentBalances } from './currentBalances';
+import { getActiveCurrency } from '@/utils/currencyPreference';
 import { Theme } from '@/constants/theme';
 import { getBudgetRows } from '@/db/queries/budgets';
 import { getGoals } from '@/db/queries/goals';
@@ -45,6 +47,7 @@ export interface AssistantContext {
   categories: Category[];
   cycleStartDay: number;
   history: AIChatMessage[];
+  model?: string;
 }
 
 export interface AssistantReply {
@@ -603,6 +606,7 @@ async function buildChatFinanceContext(
   context: AssistantContext
 ): Promise<FinanceContextSnapshot> {
   const monthKey = localMonthKey();
+  const balances = await currentBalances();
   const connectorState = useAiConnectorsStore.getState().connected;
 
   const [budgetsResult, goalsResult, loansResult, rulesResult] = await Promise.allSettled([
@@ -642,7 +646,7 @@ async function buildChatFinanceContext(
   const rawRules = rulesResult.status === 'fulfilled' ? rulesResult.value : [];
 
   return {
-    currency: 'INR',
+    currency: getActiveCurrency().code,
     totalBalance: context.summary.totalBalance,
     monthlyIncome: context.summary.monthlyIncome,
     monthlyExpense: context.summary.monthlyExpense,
@@ -658,7 +662,7 @@ async function buildChatFinanceContext(
           balance:
             typeof maybeBalance === 'number' && Number.isFinite(maybeBalance)
               ? maybeBalance
-              : a.initialBalance,
+              : balances.get(a.id),
         };
       }),
     categories: context.categories
@@ -731,6 +735,7 @@ export async function generateAssistantReply(
           { sender: 'user', content: prompt },
         ],
         finance_context: financeContext,
+        model: context.model,
       });
       return {
         text: response.message.content,
@@ -740,7 +745,7 @@ export async function generateAssistantReply(
             : ['Analyze my spending', 'Check my budget'],
       };
     } catch {
-      // Fallback to local offline-first engine below.
+      // Fallback to local engine below.
     }
   }
 

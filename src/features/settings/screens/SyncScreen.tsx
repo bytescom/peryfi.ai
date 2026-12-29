@@ -216,7 +216,7 @@ export function SyncScreen() {
               <Smartphone size={21} color={Theme.colors.white} strokeWidth={2.2} />
             </View>
             <View style={styles.infoTextBlock}>
-              <Text style={styles.infoTitle}>Offline-First Local Authority</Text>
+              <Text style={styles.infoTitle}>Local storage and cloud sync</Text>
               <Text style={styles.infoDescription}>
                 Every transaction, account, and budget is saved immediately in your local SQLite
                 database (peryfi.db). The app works at full speed without an internet connection.

@@ -4,14 +4,12 @@ import {
   ArrowRight,
   Calendar,
   CalendarDays,
-  Check,
   Clock,
   FileSpreadsheet,
   HardDrive,
   Landmark,
   Mail,
   MessageCircle,
-  Play,
   Plus,
   Receipt,
   Repeat,
@@ -26,7 +24,6 @@ import { GlassSurface } from '@/components/glass/GlassSurface';
 import { Theme, withAlpha } from '@/constants/theme';
 import {
   AI_CONNECTORS,
-  useAiConnectorsStore,
   type AIConnectorId,
 } from '@/stores/aiConnectorsStore';
 import { haptics } from '@/utils/haptics';
@@ -75,7 +72,6 @@ export interface ToolsConnectorsSheetProps {
   visible: boolean;
   onClose: () => void;
   onOpenRoute: (route: string) => void;
-  onRunPrompt: (prompt: string) => void;
 }
 
 /**
@@ -87,11 +83,8 @@ export function ToolsConnectorsSheet({
   visible,
   onClose,
   onOpenRoute,
-  onRunPrompt,
 }: ToolsConnectorsSheetProps) {
   const [filter, setFilter] = useState<SheetFilter>('all');
-  const connected = useAiConnectorsStore((s) => s.connected);
-  const toggleConnector = useAiConnectorsStore((s) => s.toggleConnector);
 
   const showTools = filter === 'all' || filter === 'tools';
   const showConnectors = filter === 'all' || filter === 'connectors';
@@ -177,7 +170,6 @@ export function ToolsConnectorsSheet({
 
           <View style={styles.connectorList}>
             {AI_CONNECTORS.map((item) => {
-              const isConnected = connected[item.id];
               return (
                 <GlassSurface
                   key={item.id}
@@ -186,15 +178,13 @@ export function ToolsConnectorsSheet({
                   radius={18}
                   style={[
                     styles.connectorCard,
-                    isConnected && styles.connectorCardActive,
                   ]}>
                   <View style={[styles.zLayer, styles.connectorInner]}>
                     <View
                       style={[
                         styles.connectorIconWrap,
-                        isConnected && styles.connectorIconWrapActive,
                       ]}>
-                      <ConnectorIcon id={item.id} active={isConnected} />
+                      <ConnectorIcon id={item.id} active={false} />
                     </View>
 
                     <View style={styles.connectorMeta}>
@@ -203,7 +193,7 @@ export function ToolsConnectorsSheet({
                           {item.name}
                         </Text>
                         <View style={styles.connectorBadge}>
-                          <Text style={styles.connectorBadgeText}>{item.badge}</Text>
+                          <Text style={styles.connectorBadgeText}>Preview</Text>
                         </View>
                       </View>
                       <Text style={styles.connectorDesc} numberOfLines={1}>
@@ -211,43 +201,6 @@ export function ToolsConnectorsSheet({
                       </Text>
                     </View>
 
-                    <View style={styles.connectorActions}>
-                      {isConnected ? (
-                        <Pressable
-                          onPress={() => {
-                            haptics.tap();
-                            onClose();
-                            onRunPrompt(item.actionPrompt);
-                          }}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Run ${item.name}`}
-                          style={({ pressed }) => [styles.runPill, pressed && styles.pressed]}>
-                          <Play size={11} color={Theme.colors.primary} strokeWidth={2.4} />
-                          <Text style={styles.runPillText}>Run</Text>
-                        </Pressable>
-                      ) : null}
-
-                      <Pressable
-                        onPress={() => toggleConnector(item.id)}
-                        accessibilityRole="button"
-                        accessibilityLabel={
-                          isConnected ? `Disconnect ${item.name}` : `Connect ${item.name}`
-                        }
-                        style={({ pressed }) => [
-                          styles.connectPill,
-                          isConnected && styles.connectPillActive,
-                          pressed && styles.pressed,
-                        ]}>
-                        {isConnected ? (
-                          <>
-                            <Check size={12} color={Theme.colors.white} strokeWidth={2.6} />
-                            <Text style={styles.connectPillTextActive}>Connected</Text>
-                          </>
-                        ) : (
-                          <Text style={styles.connectPillText}>Connect</Text>
-                        )}
-                      </Pressable>
-                    </View>
                   </View>
                 </GlassSurface>
               );

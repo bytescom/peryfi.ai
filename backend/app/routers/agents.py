@@ -1,13 +1,14 @@
 import re
 from typing import Any
+from time import monotonic
+from dataclasses import dataclass
 from uuid import uuid4
 
 import httpx
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from ..agent.graph import (
-    is_thread_paused_for_approval,
-    resume_langgraph_approval,
+    clear_thread_checkpointer,
     run_langgraph_turn,
 )
 from ..auth import AuthenticatedUser, get_current_user
@@ -28,20 +29,30 @@ _TOOL_TO_ACTION_TYPE: dict[str, AgentActionType] = {
     "propose_delete_transaction": "delete_transaction",
     "propose_set_budget": "adjust_budget",
     "propose_create_goal": "adjust_goal",
-    "propose_create_loan": "create_transaction",
-    "propose_create_subscription": "create_transaction",
+    "propose_create_loan": "create_loan",
+    "propose_create_subscription": "create_subscription",
 }
 
-# Maps proposal_id -> LangGraph thread_id so /execute can resume paused checkpoints.
-_PROPOSAL_THREADS: dict[str, str] = {}
-_MAX_PROPOSAL_CACHE = 500
+@dataclass
+class PendingAction:
+    owner: str
+    key: str
+    action_type: AgentActionType
+    expires: float
+    result: ActionResult | None = None
 
 
-def _remember_proposal_thread(proposal_id: str, thread_id: str) -> None:
-    if len(_PROPOSAL_THREADS) >= _MAX_PROPOSAL_CACHE:
-        oldest_key = next(iter(_PROPOSAL_THREADS))
-        _PROPOSAL_THREADS.pop(oldest_key, None)
-    _PROPOSAL_THREADS[proposal_id] = thread_id
+# Only retain approval metadata. A restart requires a fresh proposal.
+_actions: dict[str, PendingAction] = {}
+
+
+def _remember(proposal: AgentActionProposal, owner: str) -> AgentActionProposal:
+    if len(_actions) >= 500:
+        _actions.pop(next(iter(_actions)))
+    _actions[proposal.proposal_id] = PendingAction(
+        owner, proposal.idempotency_key, proposal.action_type, monotonic() + 600
+    )
+    return proposal
 
 
 def _extract_amount(text: str) -> float | None:
@@ -184,13 +195,14 @@ async def propose_action(
             for tc in outcome.pending_proposals:
                 proposal = _proposal_from_tool_call(tc, intent, user.id)
                 if proposal is not None:
-                    _remember_proposal_thread(proposal.proposal_id, thread_id)
-                    return ApiResponseEnvelope(success=True, data=proposal)
+                    return ApiResponseEnvelope(success=True, data=_remember(proposal, user.id))
         except (httpx.HTTPError, RuntimeError, ValueError):
             # Fall back deterministically when upstream AI is unreachable.
             pass
+        finally:
+            clear_thread_checkpointer(thread_id)
 
-    return ApiResponseEnvelope(success=True, data=_regex_propose(intent, user.id))
+    return ApiResponseEnvelope(success=True, data=_remember(_regex_propose(intent, user.id), user.id))
 
 
 @router.post("/execute", response_model=ApiResponseEnvelope[ActionResult])
@@ -198,36 +210,21 @@ async def execute_action(
     confirmation: ActionConfirmRequest,
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> ApiResponseEnvelope[ActionResult]:
-    thread_id = _PROPOSAL_THREADS.pop(confirmation.proposal_id, None)
-    summary = (
-        f"Proposal {confirmation.proposal_id} approved for client execution."
-        if confirmation.approved
-        else "Action rejected by user. No changes were made."
-    )
-    if thread_id and is_thread_paused_for_approval(thread_id):
-        await resume_langgraph_approval(
-            thread_id,
-            approved=confirmation.approved,
-            result_summary=summary,
-            skip_final_agent=True,
-        )
-
-    if not confirmation.approved:
-        result = ActionResult(
+    pending = _actions.get(confirmation.proposal_id)
+    if not pending or pending.owner != user.id or pending.expires <= monotonic():
+        raise HTTPException(404, "Proposal not found or expired")
+    if pending.key != confirmation.idempotency_key or confirmation.override_parameters:
+        raise HTTPException(409, "Changes require a new proposal")
+    status = "confirmed" if confirmation.approved else "rejected"
+    if pending.result and pending.result.status != status:
+        raise HTTPException(409, "Decision already recorded")
+    if pending.result is None:
+        pending.result = ActionResult(
             action_id=str(uuid4()),
-            action_type="create_transaction",
-            status="rejected",
-            message=summary,
-            idempotency_key=confirmation.idempotency_key,
+            action_type=pending.action_type,
+            status=status,
+            message="Approved for client execution. No server write performed."
+            if confirmation.approved else "Rejected. No changes were made.",
+            idempotency_key=pending.key,
         )
-        return ApiResponseEnvelope(success=True, data=result)
-
-    result = ActionResult(
-        action_id=str(uuid4()),
-        action_type="create_transaction",
-        status="confirmed",
-        message=f"[Confirmation acknowledged for {user.id}] {summary}",
-        affected_table="transactions",
-        idempotency_key=confirmation.idempotency_key,
-    )
-    return ApiResponseEnvelope(success=True, data=result)
+    return ApiResponseEnvelope(success=True, data=pending.result)

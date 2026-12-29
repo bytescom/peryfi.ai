@@ -1,3 +1,6 @@
+import { toHex, utf8 } from '../../utils/bytes';
+import { sha256 } from '../../utils/sha256';
+import { getCycleBoundsForDate } from '../../utils/monthlyCycle';
 import { localDateISO } from '../../utils/dates';
 import { fromPaise, toPaise } from '../../utils/money';
 import { advanceDue, dayKey } from '../../utils/recurring';
@@ -177,23 +180,42 @@ export async function deleteRecurringRule(id: string, db: SyncDatabase = getDb()
 }
 
 /** Expense rules still due later this month, so they stay out of safe-to-spend. */
-export async function upcomingExpenseReserve(db: SyncDatabase = getDb()): Promise<number> {
-  const userId = getActiveUserId(db);
-  const userCond = userWhereClause(undefined, userId);
-  const today = dayKey(localDateISO());
-  const month = today.slice(0, 7);
-  const rows = db.getAllSync<{ amount: number; nextDue: string }>(
-    `SELECT amount, next_due AS nextDue FROM recurring_rules
+// UUIDv8 derived from the rule and calendar occurrence, stable across devices.
+export function occurrenceId(ruleId: string, due: string): string {
+  const bytes = sha256(utf8(`peryfi:occurrence:${ruleId}:${due}`)).slice(0, 16);
+  bytes[6] = (bytes[6] & 15) | 128;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = toHex(bytes);
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+}
+
+function billingDay(db: SyncDatabase, id: string, due: string): number {
+  const [row] = db.getAllSync<{ value: string }>('SELECT value FROM settings WHERE key = ?', [`billing_day:${id}`]);
+  return Number(row?.value) || Number(due.slice(8, 10));
+}
+
+export async function upcomingExpenseReserve(db: SyncDatabase = getDb(), now = new Date()): Promise<number> {
+  const userCond = userWhereClause(undefined, getActiveUserId(db));
+  const today = dayKey(localDateISO(now));
+  const [cycle] = db.getAllSync<{ value: string }>("SELECT value FROM settings WHERE key = 'cycle_start_day'");
+  const end = getCycleBoundsForDate(now, Number(cycle?.value) || 1).inclusiveEndDateString;
+  const rows = db.getAllSync<{ id: string; amount: number; interval: RecurringInterval; nextDue: string }>(
+    `SELECT id, amount, interval, next_due AS nextDue FROM recurring_rules
      WHERE deleted_at IS NULL AND active = 1 AND type = ? AND ${userCond.sql}`,
     ['expense', ...userCond.params]
   );
-  // Sum integer paise and convert once: adding major units would drift.
-  const totalPaise = rows.reduce((sum, row) => {
-    const due = dayKey(row.nextDue);
-    if (!due.startsWith(month) || due <= today) return sum;
-    return sum + (Number(row.amount) || 0);
-  }, 0);
-  return fromPaise(totalPaise);
+  let total = 0;
+  for (const row of rows) {
+    let due = dayKey(row.nextDue);
+    const anchor = billingDay(db, row.id, due);
+    while (due && due <= end) {
+      if (due > today) total += Number(row.amount) || 0;
+      const next = advanceDue(due, row.interval, anchor);
+      if (next <= due) break;
+      due = next;
+    }
+  }
+  return fromPaise(total);
 }
 
 /**
@@ -226,18 +248,13 @@ export async function materializeDueRules(now = new Date(), db: SyncDatabase = g
   for (const rule of rules) {
     db.withTransactionSync(() => {
       let due = dayKey(rule.nextDue);
+      const anchor = billingDay(db, rule.id, due);
       let guard = 0;
       while (due && due <= today && guard < 36) {
         const txDate = `${due}T12:00:00`;
-        // Idempotency check: prevent duplicate transactions on retries
-        const existing = db.getAllSync<{ id: string }>(
-          `SELECT id FROM transactions 
-           WHERE account_id = ? AND date = ? AND (merchant = ? OR (merchant IS NULL AND ? IS NULL)) AND deleted_at IS NULL LIMIT 1`,
-          [rule.accountId, txDate, rule.merchant || rule.name, rule.merchant || rule.name]
-        );
-
-        if (existing.length === 0) {
-          const txId = generateUUID();
+        const txId = occurrenceId(rule.id, due);
+        const existing = db.getAllSync<{ id: string }>('SELECT id FROM transactions WHERE id = ?', [txId]);
+        if (!existing.length) {
           const nowIso = localDateISO(now);
           const isSubscription = (rule.kind || '').toLowerCase() === 'subscription';
           const postNote = rule.note?.trim()
@@ -267,11 +284,12 @@ export async function materializeDueRules(now = new Date(), db: SyncDatabase = g
           created += 1;
         }
 
-        due = advanceDue(due, rule.interval);
+        due = advanceDue(due, rule.interval, anchor);
         guard += 1;
       }
 
       if (guard > 0) {
+        db.runSync('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', [`billing_day:${rule.id}`, String(anchor)]);
         db.runSync(
           `UPDATE recurring_rules SET next_due = ?, updated_at = ?,
            sync_status = CASE WHEN sync_status = 'pending_insert' THEN 'pending_insert' ELSE 'pending_update' END

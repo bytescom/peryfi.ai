@@ -4,7 +4,7 @@ Authoritative guide for AI coding agents working in this repository.
 
 ## Project Overview
 
-**peryfi.ai** is an offline-first, voice-first agentic personal finance app built with:
+**peryfi.ai** is a voice-first agentic personal finance app built with:
 
 - **Client:** Expo SDK 58 · React Native 0.88.1 · TypeScript 6 · Expo Router · Zustand 5 · `expo-sqlite` · Reanimated 4
 - **Cloud & Auth:** Supabase (Auth, Postgres sync, private `receipts` Storage bucket, `delete_user_account()` RPC)

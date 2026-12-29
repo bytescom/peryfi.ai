@@ -36,6 +36,7 @@ class ChatCompletionRequest(BaseModel):
     context_filter: ContextFilter | None = None
     finance_context: dict[str, Any] | None = None
     language: str | None = None
+    model: str | None = None
 
 
 class ChatCompletionResponse(BaseModel):
@@ -43,6 +44,7 @@ class ChatCompletionResponse(BaseModel):
     message: ChatMessage
     citations: list[ChatMessageCitation] = Field(default_factory=list)
     suggested_followups: list[str] = Field(default_factory=list)
+    model_used: str | None = None
 
 
 AgentActionType = Literal[
@@ -51,6 +53,8 @@ AgentActionType = Literal[
     "delete_transaction",
     "adjust_budget",
     "adjust_goal",
+    "create_loan",
+    "create_subscription",
 ]
 
 

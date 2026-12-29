@@ -24,6 +24,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
 from ..config import settings
+from ..services.sarvam_models import resolve_model_id
 from .state import PeryfiAgentState
 from .tools import (
     MONEY_MUTATION_TOOL_NAMES,
@@ -40,6 +41,7 @@ TextDeltaCallback = Callable[[str], Awaitable[None] | None]
 @dataclass
 class _TurnRuntime:
     llm_override: Any = None
+    model_name: str | None = None
     on_step: StepCallback | None = None
     on_client_action: ClientActionCallback | None = None
     on_text_delta: TextDeltaCallback | None = None
@@ -64,6 +66,7 @@ class AgentTurnOutcome:
     pending_proposals: list[dict[str, Any]] = field(default_factory=list)
     interrupted: bool = False
     raw_messages: list[BaseMessage] = field(default_factory=list)
+    model_used: str | None = None
 
 
 async def _maybe_await(result: Any) -> None:
@@ -94,9 +97,12 @@ def _build_agent_system_prompt(
     return (
         "You are peryfi.ai, a proactive personal finance AI agent. "
         f"{style_rule} {lang_hint} "
+        "Missing or null values are unknown, never zero. Recent transactions are a limited sample. "
         "You have autonomous read tools (overview, spending breakdown, budgets, goals, loans, subscriptions, connectors, search_transactions) — "
         "call them freely before answering numeric or historical questions so every figure is grounded. "
-        "You have safe client action tools (navigate_screen, connect_or_toggle_integration) — call them immediately when asked. "
+        "Use navigate_screen for navigation. Integrations are previews only. Never claim to connect them. "
+        "When asked to log a new expense, call propose_add_transaction directly. Do not search past transactions first. "
+        "Never request confirmation in plain text without calling the matching proposal tool. "
         "You have money mutation tools (propose_add_transaction, propose_edit_transaction, propose_delete_transaction, "
         "propose_create_goal, propose_set_budget, propose_create_loan, propose_create_subscription) — "
         "they ALWAYS pause for explicit user confirmation. NEVER claim a financial write is already saved; "
@@ -106,12 +112,16 @@ def _build_agent_system_prompt(
     )
 
 
-def _create_sarvam_llm(mode: Literal["voice", "chat"], thread_id: str) -> ChatOpenAI:
-    model = settings.sarvam_live_llm_model if mode == "voice" else settings.sarvam_llm_model
+def _create_sarvam_llm(
+    mode: Literal["voice", "chat"],
+    thread_id: str,
+    model: str | None = None,
+) -> ChatOpenAI:
+    resolved_model = resolve_model_id(model, mode)
     api_key = settings.sarvam_api_key.strip() or "unused"
     base_url = f"{settings.sarvam_base_url.rstrip('/')}/v2"
     return ChatOpenAI(
-        model=model,
+        model=resolved_model,
         api_key=api_key,
         base_url=base_url,
         streaming=(mode == "voice"),
@@ -288,7 +298,11 @@ async def _agent_node(state: PeryfiAgentState, config: RunnableConfig) -> dict[s
     llm = (
         runtime.llm_override
         if runtime is not None and runtime.llm_override is not None
-        else _create_sarvam_llm(mode, thread_id)
+        else _create_sarvam_llm(
+            mode,
+            thread_id,
+            model=runtime.model_name if runtime is not None else None,
+        )
     )
 
     system_msg = SystemMessage(
@@ -296,7 +310,12 @@ async def _agent_node(state: PeryfiAgentState, config: RunnableConfig) -> dict[s
     )
     prompt_messages: list[BaseMessage] = [system_msg, *list(state.get("messages") or [])]
 
-    ai_msg = await _invoke_llm(llm, tools, prompt_messages, mode=mode, runtime=runtime)
+    available = [tool for tool in tools if tool.name != "connect_or_toggle_integration"]
+    ai_msg = await _invoke_llm(llm, available, prompt_messages, mode=mode, runtime=runtime)
+    mutations = [call for call in ai_msg.tool_calls if call["name"] in MONEY_MUTATION_TOOL_NAMES]
+    if len(mutations) > 1:
+        # One confirmation card can authorize exactly one operation.
+        ai_msg = AIMessage(content="Please request one financial change at a time. Nothing was saved.")
     return {"messages": [ai_msg]}
 
 
@@ -442,14 +461,7 @@ _GRAPH = _build_compiled_graph(_CHECKPOINTER)
 
 def clear_thread_checkpointer(thread_id: str) -> None:
     """Remove all checkpointed state for a thread (mainly for tests)."""
-    storage = getattr(_CHECKPOINTER, "storage", None)
-    if isinstance(storage, dict):
-        storage.pop(thread_id, None)
-    writes = getattr(_CHECKPOINTER, "writes", None)
-    if isinstance(writes, dict):
-        keys_to_drop = [k for k in writes if isinstance(k, tuple) and k and k[0] == thread_id]
-        for k in keys_to_drop:
-            writes.pop(k, None)
+    _CHECKPOINTER.delete_thread(thread_id)
 
 
 def is_thread_paused_for_approval(thread_id: str) -> bool:
@@ -490,6 +502,7 @@ async def run_langgraph_turn(
     finance_context: dict[str, Any] | None = None,
     language: str = "auto",
     mode: Literal["voice", "chat"] = "voice",
+    model: str | None = None,
     history_seed: list[BaseMessage] | None = None,
     on_step: StepCallback | None = None,
     on_client_action: ClientActionCallback | None = None,
@@ -497,6 +510,7 @@ async def run_langgraph_turn(
     llm_override: Any = None,
 ) -> AgentTurnOutcome:
     """Run one user turn through the LangGraph StateGraph with persistent thread memory."""
+    resolved_model = resolve_model_id(model, mode)
     config: dict[str, Any] = {
         "configurable": {"thread_id": thread_id},
         "recursion_limit": 10,
@@ -505,7 +519,11 @@ async def run_langgraph_turn(
     # If a previous approval_gate interrupt was never answered, close it cleanly first
     # so the thread stays message-valid when the user starts a new request.
     if is_thread_paused_for_approval(thread_id):
-        stale_runtime = _TurnRuntime(llm_override=llm_override, skip_final_agent=True)
+        stale_runtime = _TurnRuntime(
+            llm_override=llm_override,
+            model_name=resolved_model,
+            skip_final_agent=True,
+        )
         stale_token = _CURRENT_RUNTIME.set(stale_runtime)
         try:
             await _GRAPH.ainvoke(
@@ -522,6 +540,7 @@ async def run_langgraph_turn(
 
     runtime = _TurnRuntime(
         llm_override=llm_override,
+        model_name=resolved_model,
         on_step=on_step,
         on_client_action=on_client_action,
         on_text_delta=on_text_delta,
@@ -585,6 +604,7 @@ async def run_langgraph_turn(
         pending_proposals=interrupted_proposals,
         interrupted=interrupted,
         raw_messages=messages,
+        model_used=resolved_model,
     )
 
 
@@ -594,6 +614,7 @@ async def resume_langgraph_approval(
     result_summary: str,
     *,
     finance_context: dict[str, Any] | None = None,
+    model: str | None = None,
     llm_override: Any = None,
     skip_final_agent: bool = True,
 ) -> AgentTurnOutcome:
@@ -610,7 +631,17 @@ async def resume_langgraph_approval(
         return AgentTurnOutcome(
             text=result_summary,
             interrupted=False,
+            model_used=resolve_model_id(model, "voice"),
         )
+
+    state_mode: Literal["voice", "chat"] = "voice"
+    try:
+        snapshot = _GRAPH.get_state(config)
+        if (snapshot.values or {}).get("mode") == "chat":
+            state_mode = "chat"
+    except Exception:
+        pass
+    resolved_model = resolve_model_id(model, state_mode)
 
     if finance_context is not None:
         try:
@@ -620,6 +651,7 @@ async def resume_langgraph_approval(
 
     runtime = _TurnRuntime(
         llm_override=llm_override,
+        model_name=resolved_model,
         skip_final_agent=skip_final_agent,
     )
     token = _CURRENT_RUNTIME.set(runtime)
@@ -640,4 +672,5 @@ async def resume_langgraph_approval(
         pending_proposals=next_proposals,
         interrupted=bool(next_proposals),
         raw_messages=messages,
+        model_used=resolved_model,
     )

@@ -55,6 +55,220 @@ export interface FinanceContextSnapshot {
   connectors?: { id: string; name: string; connected: boolean }[];
 }
 
+export type SarvamModelCategory = 'voice' | 'reasoning' | 'fast' | 'agent' | 'vision';
+
+export interface SarvamModelInfo {
+  id: string;
+  label: string;
+  provider: string;
+  category: SarvamModelCategory;
+  contextWindow: number;
+  supportsTools: boolean;
+  voiceReady: boolean;
+  description: string;
+}
+
+export const DEFAULT_CHAT_MODEL = 'sarvam-105b';
+export const DEFAULT_VOICE_MODEL = 'sarvam-105b-conversations';
+
+export const SARVAM_TOKEN_FACTORY_MODELS: SarvamModelInfo[] = [
+  {
+    id: 'sarvam-105b-conversations',
+    label: 'Sarvam 105B Live',
+    provider: 'Sarvam',
+    category: 'voice',
+    contextWindow: 32768,
+    supportsTools: true,
+    voiceReady: true,
+    description: 'Low-latency conversational model tuned for live multilingual voice turns.',
+  },
+  {
+    id: 'sarvam-105b',
+    label: 'Sarvam 105B',
+    provider: 'Sarvam',
+    category: 'reasoning',
+    contextWindow: 131072,
+    supportsTools: true,
+    voiceReady: true,
+    description: 'Flagship Sarvam reasoning model for financial analysis and planning.',
+  },
+  {
+    id: 'deepseekv4.1-flash-1017-interactive',
+    label: 'DeepSeek v4.1 Interactive',
+    provider: 'DeepSeek',
+    category: 'fast',
+    contextWindow: 131072,
+    supportsTools: true,
+    voiceReady: true,
+    description: 'Interactive fast-response DeepSeek model for responsive dialogue.',
+  },
+  {
+    id: 'deepseekv4.1-flash-1017',
+    label: 'DeepSeek v4.1 Flash',
+    provider: 'DeepSeek',
+    category: 'fast',
+    contextWindow: 131072,
+    supportsTools: true,
+    voiceReady: true,
+    description: 'High-throughput flash model for quick queries and summaries.',
+  },
+  {
+    id: 'deepseekv4.1-flash-1214',
+    label: 'DeepSeek v4.1 Flash (1214)',
+    provider: 'DeepSeek',
+    category: 'fast',
+    contextWindow: 131072,
+    supportsTools: true,
+    voiceReady: true,
+    description: 'Updated DeepSeek flash checkpoint with refined tool calling.',
+  },
+  {
+    id: 'glm5.3',
+    label: 'GLM 5.3',
+    provider: 'Zhipu GLM',
+    category: 'agent',
+    contextWindow: 131072,
+    supportsTools: true,
+    voiceReady: true,
+    description: 'Agentic GLM model strong at multi-step tool orchestration.',
+  },
+  {
+    id: 'glm5.3-flash',
+    label: 'GLM 5.3 Flash',
+    provider: 'Zhipu GLM',
+    category: 'fast',
+    contextWindow: 131072,
+    supportsTools: true,
+    voiceReady: true,
+    description: 'Lightweight GLM flash model built for fast tool-assisted replies.',
+  },
+  {
+    id: 'gemma4',
+    label: 'Gemma 4 31B',
+    provider: 'Google',
+    category: 'vision',
+    contextWindow: 262144,
+    supportsTools: true,
+    voiceReady: true,
+    description: 'Long-context multimodal Gemma 4 model with 256K window.',
+  },
+  {
+    id: 'qwen38-27b',
+    label: 'Qwen 3.8 27B',
+    provider: 'Qwen',
+    category: 'reasoning',
+    contextWindow: 131072,
+    supportsTools: true,
+    voiceReady: true,
+    description: 'Dense reasoning model suited for structured finance math.',
+  },
+  {
+    id: 'kimi-k3.1-pro',
+    label: 'Kimi K3.1 Pro',
+    provider: 'Moonshot',
+    category: 'reasoning',
+    contextWindow: 131072,
+    supportsTools: true,
+    voiceReady: true,
+    description: 'Deep reasoning model for complex budgeting and cashflow analysis.',
+  },
+];
+
+export interface AvailableModelsResponse {
+  sarvamConfigured: boolean;
+  baseUrl?: string;
+  models: SarvamModelInfo[];
+  defaultChatModel: string;
+  defaultVoiceModel: string;
+  sttModel: string;
+  ttsModel: string;
+  ttsSpeaker: string;
+}
+
+const VALID_MODEL_CATEGORIES = new Set<SarvamModelCategory>([
+  'voice',
+  'reasoning',
+  'fast',
+  'agent',
+  'vision',
+]);
+
+interface RawSarvamModelInfo {
+  id?: unknown;
+  label?: unknown;
+  provider?: unknown;
+  category?: unknown;
+  context_window?: unknown;
+  contextWindow?: unknown;
+  supports_tools?: unknown;
+  supportsTools?: unknown;
+  voice_ready?: unknown;
+  voiceReady?: unknown;
+  description?: unknown;
+}
+
+interface RawAvailableModelsData {
+  sarvam_configured?: unknown;
+  base_url?: unknown;
+  default_chat_model?: unknown;
+  default_voice_model?: unknown;
+  stt_model?: unknown;
+  tts_model?: unknown;
+  tts_speaker?: unknown;
+  models?: unknown;
+}
+
+function getFallbackAvailableModels(): AvailableModelsResponse {
+  return {
+    sarvamConfigured: false,
+    models: SARVAM_TOKEN_FACTORY_MODELS,
+    defaultChatModel: DEFAULT_CHAT_MODEL,
+    defaultVoiceModel: DEFAULT_VOICE_MODEL,
+    sttModel: 'saaras:v4',
+    ttsModel: 'bulbul:v4-flash',
+    ttsSpeaker: 'shubh_enhi_ads',
+  };
+}
+
+function mapRawModelInfo(raw: RawSarvamModelInfo): SarvamModelInfo | null {
+  if (typeof raw?.id !== 'string' || !raw.id.trim()) return null;
+  const rawCategory = typeof raw.category === 'string' ? raw.category : '';
+  const category: SarvamModelCategory = VALID_MODEL_CATEGORIES.has(
+    rawCategory as SarvamModelCategory
+  )
+    ? (rawCategory as SarvamModelCategory)
+    : 'reasoning';
+  const contextWindow =
+    typeof raw.context_window === 'number'
+      ? raw.context_window
+      : typeof raw.contextWindow === 'number'
+        ? raw.contextWindow
+        : 131072;
+  const supportsTools =
+    typeof raw.supports_tools === 'boolean'
+      ? raw.supports_tools
+      : typeof raw.supportsTools === 'boolean'
+        ? raw.supportsTools
+        : true;
+  const voiceReady =
+    typeof raw.voice_ready === 'boolean'
+      ? raw.voice_ready
+      : typeof raw.voiceReady === 'boolean'
+        ? raw.voiceReady
+        : true;
+
+  return {
+    id: raw.id,
+    label: typeof raw.label === 'string' && raw.label.trim() ? raw.label : raw.id,
+    provider: typeof raw.provider === 'string' && raw.provider.trim() ? raw.provider : 'Sarvam',
+    category,
+    contextWindow,
+    supportsTools,
+    voiceReady,
+    description: typeof raw.description === 'string' ? raw.description : '',
+  };
+}
+
 export interface ChatCompletionRequest {
   messages: ChatMessage[];
   conversation_id?: string;
@@ -67,6 +281,7 @@ export interface ChatCompletionRequest {
   };
   finance_context?: FinanceContextSnapshot;
   language?: string;
+  model?: string;
 }
 
 export interface ChatCompletionResponse {
@@ -74,6 +289,7 @@ export interface ChatCompletionResponse {
   message: ChatMessage;
   citations: ChatMessageCitation[];
   suggested_followups: string[];
+  model_used?: string;
 }
 
 export type AgentActionType =
@@ -81,7 +297,9 @@ export type AgentActionType =
   | 'update_transaction'
   | 'delete_transaction'
   | 'adjust_budget'
-  | 'adjust_goal';
+  | 'adjust_goal'
+  | 'create_loan'
+  | 'create_subscription';
 
 export interface AgentActionProposal {
   proposal_id: string;
@@ -207,6 +425,68 @@ async function requestWithAuth<T>(
   }
 
   return envelope.data;
+}
+
+/**
+ * Fetches available Sarvam Token Factory models from the FastAPI backend (public endpoint).
+ * Falls back cleanly to the local catalog when offline, unreachable, or timed out.
+ */
+export async function fetchAvailableModels(): Promise<AvailableModelsResponse> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 3000);
+
+  try {
+    const response = await fetch(`${getFastApiBaseUrl()}/api/v1/models`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      return getFallbackAvailableModels();
+    }
+
+    const envelope = (await response.json()) as ApiResponseEnvelope<RawAvailableModelsData>;
+    if (!envelope?.success || !envelope.data || typeof envelope.data !== 'object') {
+      return getFallbackAvailableModels();
+    }
+
+    const data = envelope.data;
+    const rawModels = Array.isArray(data.models) ? data.models : [];
+    const mappedModels = rawModels
+      .map((item) => mapRawModelInfo(item as RawSarvamModelInfo))
+      .filter((item): item is SarvamModelInfo => item !== null);
+
+    return {
+      sarvamConfigured: Boolean(data.sarvam_configured),
+      baseUrl: typeof data.base_url === 'string' ? data.base_url : undefined,
+      models: mappedModels.length > 0 ? mappedModels : SARVAM_TOKEN_FACTORY_MODELS,
+      defaultChatModel:
+        typeof data.default_chat_model === 'string' && data.default_chat_model.trim()
+          ? data.default_chat_model
+          : DEFAULT_CHAT_MODEL,
+      defaultVoiceModel:
+        typeof data.default_voice_model === 'string' && data.default_voice_model.trim()
+          ? data.default_voice_model
+          : DEFAULT_VOICE_MODEL,
+      sttModel:
+        typeof data.stt_model === 'string' && data.stt_model.trim()
+          ? data.stt_model
+          : 'saaras:v4',
+      ttsModel:
+        typeof data.tts_model === 'string' && data.tts_model.trim()
+          ? data.tts_model
+          : 'bulbul:v4-flash',
+      ttsSpeaker:
+        typeof data.tts_speaker === 'string' && data.tts_speaker.trim()
+          ? data.tts_speaker
+          : 'shubh_enhi_ads',
+    };
+  } catch {
+    return getFallbackAvailableModels();
+  } finally {
+    clearTimeout(timeoutId);
+  }
 }
 
 /**

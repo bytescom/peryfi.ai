@@ -5,7 +5,6 @@ import {
   syncAccounts,
   syncCategories,
   syncTransactions,
-  syncBudgets,
   formatActionableSyncError,
   formatSyncSubtitle,
 } from '../../src/utils/syncManager';
@@ -42,6 +41,25 @@ describe('Priority 0 - Issues 3, 4, 5: Sync Manager, Error Handling, Categories 
       status: 204,
       ok: true,
     });
+  });
+
+  it('keeps a same-second edit pending while acknowledging an unchanged upload', async () => {
+    const accountId = await createAccount({ name: 'Cash', type: 'cash', initialBalance: 100 }, db);
+    const id = await createTransaction({ accountId, amount: 10, type: 'expense', date: '2026-10-02T12:00:00' }, db);
+    const upsert = jest.fn().mockImplementationOnce(async () => {
+      db.runSync('UPDATE transactions SET amount = ? WHERE id = ?', [2000, id]);
+      return { error: null };
+    }).mockResolvedValue({ error: null });
+    (supabaseModule.supabase!.from as jest.Mock).mockReturnValue({
+      upsert,
+      select: () => ({ eq: () => Promise.resolve({ data: [], error: null }) }),
+    });
+    const row = () => db.getAllSync<{ sync_status: string }>('SELECT sync_status FROM transactions WHERE id = ?', [id])[0];
+    await syncTransactions(userId, db);
+    expect(row().sync_status).toBe('pending_insert');
+    await syncTransactions(userId, db);
+    expect(upsert.mock.calls[1][0][0].amount).toBe(2000);
+    expect(row().sync_status).toBe('synced');
   });
 
   describe('Issue 3: Error handling and accurate sync status reporting', () => {

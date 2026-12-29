@@ -142,6 +142,10 @@ describe('agentEngine', () => {
     expect(classifyConfirmationUtterance('haan kar do')).toBe('confirm');
     expect(classifyConfirmationUtterance('No, cancel')).toBe('cancel');
     expect(classifyConfirmationUtterance('nahi mat karo')).toBe('cancel');
+    expect(classifyConfirmationUtterance("I'm not sure")).toBe('other');
+    expect(classifyConfirmationUtterance("Do not save it")).toBe('cancel');
+    expect(classifyConfirmationUtterance('Okay, change it to 500')).toBe('other');
+    expect(classifyConfirmationUtterance('Confirm?')).toBe('other');
     expect(classifyConfirmationUtterance('open goals')).toBe('other');
   });
 
@@ -214,6 +218,7 @@ describe('agentEngine', () => {
       'kn-IN',
       'ml-IN',
       'pa-IN',
+      'or-IN',
       'en-US',
     ]) {
       expect(codes).toContain(expected);
@@ -271,7 +276,8 @@ describe('agentEngine', () => {
       transactions: manyTxs,
     });
 
-    const snapshot = buildFinanceContextSnapshot();
+    expect(buildFinanceContextSnapshot().accounts[0].balance).toBeUndefined();
+    const snapshot = buildFinanceContextSnapshot(new Map([[manyAccounts[0].id, 21750]]));
     expect(snapshot.currency).toBe('INR');
     expect(snapshot.totalBalance).toBe(25000);
     expect(snapshot.monthlyIncome).toBe(50000);
@@ -281,7 +287,7 @@ describe('agentEngine', () => {
     expect(snapshot.accounts[0]).toEqual({
       name: 'Account 0',
       type: 'bank',
-      balance: 25000,
+      balance: 21750,
     });
     expect(snapshot.categories).toHaveLength(25);
     expect(snapshot.recentTransactions).toHaveLength(8);
@@ -372,7 +378,7 @@ describe('agentEngine', () => {
     expect(degraded.accounts).toHaveLength(1);
   });
 
-  it('proposes connector toggles from remote tool calls and voice phrases without mutating stores', async () => {
+  it('does not claim to connect preview integrations', async () => {
     const initial = useAiConnectorsStore.getState().connected;
     expect(initial.gmail).toBe(false);
 
@@ -380,36 +386,24 @@ describe('agentEngine', () => {
       connector_id: 'gmail',
       connected: true,
     });
-    expect(remoteConnect?.connectorAction).toEqual({
-      connectorId: 'gmail',
-      name: 'Gmail',
-      connected: true,
-    });
+    expect(remoteConnect?.connectorAction).toBeUndefined();
+    expect(remoteConnect?.replyText).toMatch(/preview/i);
     expect(planFromRemoteToolCall('connect_or_toggle_integration', {
       connector_id: 'unknown_app',
       connected: true,
     })).toBeNull();
 
     const voiceConnect = await planAgentTurn('Connect Gmail');
-    expect(voiceConnect.connectorAction).toEqual({
-      connectorId: 'gmail',
-      name: 'Gmail',
-      connected: true,
-    });
+    expect(voiceConnect.connectorAction).toBeUndefined();
+    expect(voiceConnect.replyText).toMatch(/preview/i);
 
     const voiceEnableUpi = await planAgentTurn('Enable SMS UPI alerts');
-    expect(voiceEnableUpi.connectorAction).toEqual({
-      connectorId: 'sms_upi',
-      name: 'SMS & UPI Alerts',
-      connected: true,
-    });
+    expect(voiceEnableUpi.connectorAction).toBeUndefined();
+    expect(voiceEnableUpi.replyText).toMatch(/preview/i);
 
     const voiceDisconnect = await planAgentTurn('Disconnect WhatsApp');
-    expect(voiceDisconnect.connectorAction).toEqual({
-      connectorId: 'whatsapp_receipts',
-      name: 'WhatsApp Receipts',
-      connected: false,
-    });
+    expect(voiceDisconnect.connectorAction).toBeUndefined();
+    expect(voiceDisconnect.replyText).toMatch(/preview/i);
 
     // Hard invariant: planning NEVER mutates connector or finance stores
     expect(useAiConnectorsStore.getState().connected.gmail).toBe(false);

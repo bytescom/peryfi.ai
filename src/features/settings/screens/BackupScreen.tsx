@@ -290,7 +290,7 @@ export function BackupScreen() {
             <View style={styles.textBlock}>
               <Text style={styles.itemTitle}>Import Backup File</Text>
               <Text style={styles.itemSubtitle}>
-                Select a .json file to restore accounts and transactions.
+                Restore ledger records and cloud receipt links. Local receipt files are not included.
               </Text>
             </View>
             {busy ? (

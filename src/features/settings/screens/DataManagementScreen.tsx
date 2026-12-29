@@ -1,3 +1,4 @@
+import { clearActiveLedger, getActiveUserId, userWhereClause } from '@/db/queries/activeUser';
 import React, { useCallback, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -26,9 +27,10 @@ type CountTable = 'transactions' | 'accounts' | 'budgets';
 type LocalDataCounts = Record<CountTable, number>;
 
 function readLocalDataCounts(): LocalDataCounts {
+  const owner = userWhereClause(undefined, getActiveUserId(expoDb));
   const count = (table: CountTable) =>
     expoDb.getAllSync<{ count: number }>(
-      `SELECT COUNT(*) AS count FROM ${table} WHERE deleted_at IS NULL`
+      `SELECT COUNT(*) AS count FROM ${table} WHERE deleted_at IS NULL AND ${owner.sql}`, owner.params
     )[0]?.count ?? 0;
 
   return {
@@ -82,17 +84,8 @@ export function DataManagementScreen() {
     setFlowState('pending');
     try {
       if (action === 'reset') {
-        expoDb.withTransactionSync(() => {
-          expoDb.runSync('DELETE FROM transactions');
-          expoDb.runSync('DELETE FROM budgets');
-          expoDb.runSync('DELETE FROM goals');
-          expoDb.runSync('DELETE FROM recurring_rules');
-          expoDb.runSync('DELETE FROM loans');
-          expoDb.runSync('DELETE FROM activity_log');
-          expoDb.runSync('DELETE FROM attachments');
-          expoDb.runSync('DELETE FROM accounts');
-        });
-        clearSyncWatermarks(expoDb);
+        expoDb.withTransactionSync(() => clearActiveLedger(expoDb));
+        if (user?.id) clearSyncWatermarks(expoDb, user.id);
         resetStore();
         await loadData();
       } else {

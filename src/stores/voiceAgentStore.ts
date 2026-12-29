@@ -15,8 +15,8 @@ import {
   voiceEngine,
   type AgentStepEvent,
 } from '@/features/ai/voice/voiceEngine';
+import { DEFAULT_VOICE_MODEL } from '@/lib/aiClient';
 import { useAiChatStore } from '@/stores/aiChatStore';
-import { useAiConnectorsStore } from '@/stores/aiConnectorsStore';
 import { haptics } from '@/utils/haptics';
 import { generateUUID } from '@/utils/uuid';
 
@@ -147,6 +147,7 @@ interface VoiceAgentState {
   liveOpen: boolean;
   phase: VoiceMascotState;
   language: string;
+  voiceModel: string;
   userCaption: string;
   assistantCaption: string;
   statusNote: string | null;
@@ -168,6 +169,7 @@ interface VoiceAgentState {
   confirmPendingAction: (navigate?: (route: string) => void) => Promise<void>;
   cancelPendingAction: () => Promise<void>;
   setLanguage: (lang: string) => void;
+  setVoiceModel: (modelId: string) => void;
   setPendingProposal: (proposal: AgentMoneyProposal | null) => void;
   toggleMute: () => void;
   togglePause: () => void;
@@ -177,6 +179,8 @@ interface VoiceAgentState {
 }
 
 export const useVoiceAgentStore = create<VoiceAgentState>((set, get) => {
+  // The socket outlives individual turns, approvals and pause/resume.
+  let connectionGeneration = 0;
   let pendingLiveAssistantText = '';
   let lastLiveUserText = '';
 
@@ -300,34 +304,7 @@ export const useVoiceAgentStore = create<VoiceAgentState>((set, get) => {
       return;
     }
 
-    if (result.connectorAction) {
-      const action = result.connectorAction;
-      useAiConnectorsStore.getState().setConnector(action.connectorId, action.connected);
-      updateActionItem(itemId, {
-        kind: 'connector',
-        title: action.name,
-        status: 'done',
-        statusLabel: action.connected ? 'Connected' : 'Disconnected',
-        rows: [
-          {
-            id: `${itemId}-conn`,
-            label: action.name,
-            value: action.connected ? 'Connected' : 'Disconnected',
-            highlight: action.connected,
-          },
-        ],
-        collapsedTitle: action.name,
-        collapsedSubtitle: action.connected
-          ? `${action.name} connected`
-          : `${action.name} disconnected`,
-      });
-      if (action.connected) {
-        haptics.success();
-      } else {
-        haptics.tap();
-      }
-      set({ statusNote: result.statusNote ?? `${action.name} updated` });
-    } else if (result.navigation) {
+    if (result.navigation) {
       // Navigate behind the live overlay so tapping X reveals the screen instantly.
       if (execNav) {
         execNav(result.navigation.route);
@@ -450,42 +427,6 @@ export const useVoiceAgentStore = create<VoiceAgentState>((set, get) => {
       return;
     }
 
-    if (result.connectorAction) {
-      const action = result.connectorAction;
-      useAiConnectorsStore.getState().setConnector(action.connectorId, action.connected);
-      const item: LiveActionItem = {
-        id: itemId,
-        kind: 'connector',
-        title: action.name,
-        status: 'done',
-        statusLabel: action.connected ? 'Connected' : 'Disconnected',
-        rows: [
-          {
-            id: `${itemId}-conn`,
-            label: action.name,
-            value: action.connected ? 'Connected' : 'Disconnected',
-            highlight: action.connected,
-          },
-        ],
-        collapsedTitle: action.name,
-        collapsedSubtitle: action.connected
-          ? `${action.name} connected`
-          : `${action.name} disconnected`,
-      };
-      set((state) => ({
-        actionItems: [...state.actionItems.slice(-3), item],
-        statusNote:
-          result.statusNote ??
-          (action.connected ? `Connected ${action.name}` : `Disconnected ${action.name}`),
-      }));
-      if (action.connected) {
-        haptics.success();
-      } else {
-        haptics.tap();
-      }
-      return;
-    }
-
     if (result.navigation) {
       const nav = result.navigation;
       if (navigateHandler) {
@@ -527,6 +468,7 @@ export const useVoiceAgentStore = create<VoiceAgentState>((set, get) => {
     liveOpen: false,
     phase: 'idle',
     language: detectAutoVoiceLanguage(),
+    voiceModel: DEFAULT_VOICE_MODEL,
     userCaption: '',
     assistantCaption: '',
     statusNote: null,
@@ -583,10 +525,11 @@ export const useVoiceAgentStore = create<VoiceAgentState>((set, get) => {
         backendMode: 'connecting',
       });
 
+      const generation = ++connectionGeneration;
       const liveCallbacks = {
         onLevel: emitLevel,
         onVad: (vadState: 'speech_start' | 'speech_end') => {
-          if (get().sessionId !== nextSession || !get().liveOpen || get().isPaused) return;
+          if (connectionGeneration !== generation || !get().liveOpen || get().isPaused) return;
           if (vadState === 'speech_start') {
             pendingLiveAssistantText = '';
             set({
@@ -596,11 +539,11 @@ export const useVoiceAgentStore = create<VoiceAgentState>((set, get) => {
           }
         },
         onTranscriptPartial: (text: string) => {
-          if (get().sessionId !== nextSession || !get().liveOpen) return;
+          if (connectionGeneration !== generation || !get().liveOpen) return;
           set({ userCaption: text });
         },
         onTranscriptFinal: (text: string) => {
-          if (get().sessionId !== nextSession || !get().liveOpen) return;
+          if (connectionGeneration !== generation || !get().liveOpen) return;
           const clean = text.trim();
           if (!clean) return;
           lastLiveUserText = clean;
@@ -618,15 +561,16 @@ export const useVoiceAgentStore = create<VoiceAgentState>((set, get) => {
               void get().cancelPendingAction();
               return;
             }
+            set({ statusNote: 'Say confirm or cancel. Cancel first to change the details.' });
           }
         },
         onAgentThinking: () => {
-          if (get().sessionId !== nextSession || !get().liveOpen) return;
+          if (connectionGeneration !== generation || !get().liveOpen) return;
           pendingLiveAssistantText = '';
           set({ phase: 'thinking' });
         },
         onAgentStep: (step: AgentStepEvent) => {
-          if (get().sessionId !== nextSession || !get().liveOpen) return;
+          if (connectionGeneration !== generation || !get().liveOpen) return;
           const label = step.label || `Running ${step.tool}...`;
           set((state) => {
             const items = state.actionItems;
@@ -654,10 +598,10 @@ export const useVoiceAgentStore = create<VoiceAgentState>((set, get) => {
           });
         },
         onToolCall: (name: string, args: Record<string, unknown>) => {
-          handleRemoteToolCall(name, args, nextSession);
+          handleRemoteToolCall(name, args, get().sessionId);
         },
         onAssistantDelta: (delta: string) => {
-          if (get().sessionId !== nextSession || !get().liveOpen) return;
+          if (connectionGeneration !== generation || !get().liveOpen) return;
           pendingLiveAssistantText += delta;
           set({
             phase: get().pendingProposal ? 'confirming' : 'speaking',
@@ -665,7 +609,7 @@ export const useVoiceAgentStore = create<VoiceAgentState>((set, get) => {
           });
         },
         onAssistantFinal: (text: string) => {
-          if (get().sessionId !== nextSession || !get().liveOpen) return;
+          if (connectionGeneration !== generation || !get().liveOpen) return;
           const finalText = text.trim() || pendingLiveAssistantText.trim();
           pendingLiveAssistantText = '';
           if (finalText) {
@@ -677,34 +621,35 @@ export const useVoiceAgentStore = create<VoiceAgentState>((set, get) => {
           }
         },
         onTtsDone: () => {
-          if (get().sessionId !== nextSession || !get().liveOpen || get().isPaused) return;
+          if (connectionGeneration !== generation || !get().liveOpen || get().isPaused) return;
           set({ phase: get().pendingProposal ? 'confirming' : 'listening' });
         },
         onInterrupted: () => {
-          if (get().sessionId !== nextSession || !get().liveOpen || get().isPaused) return;
+          if (connectionGeneration !== generation || !get().liveOpen || get().isPaused) return;
           pendingLiveAssistantText = '';
           set({ phase: get().pendingProposal ? 'confirming' : 'listening' });
         },
         onError: (message: string, recoverable: boolean) => {
-          if (get().sessionId !== nextSession || !get().liveOpen) return;
+          if (connectionGeneration !== generation || !get().liveOpen) return;
           if (!recoverable) {
             set({ backendMode: 'local_fallback', micError: message });
-            beginLocalListening(nextSession);
+            beginLocalListening(get().sessionId);
           } else {
             set({ micError: message });
           }
         },
         onClose: () => {
-          if (get().sessionId !== nextSession || !get().liveOpen) return;
+          if (connectionGeneration !== generation || !get().liveOpen) return;
           set({ backendMode: 'local_fallback' });
           if (!get().isPaused) {
-            beginLocalListening(nextSession);
+            beginLocalListening(get().sessionId);
           }
         },
       };
 
       void (async () => {
         const mode = await voiceEngine.connectLiveBackend(liveCallbacks);
+        if (connectionGeneration !== generation) return;
         if (get().sessionId !== nextSession || !get().liveOpen) {
           voiceEngine.disconnectBackend();
           return;
@@ -714,11 +659,12 @@ export const useVoiceAgentStore = create<VoiceAgentState>((set, get) => {
 
         if (mode === 'sarvam_live') {
           const fullSnapshot = await buildFullFinanceContextSnapshot();
+          if (connectionGeneration !== generation) return;
           if (get().sessionId !== nextSession || !get().liveOpen) {
             voiceEngine.disconnectBackend();
             return;
           }
-          voiceEngine.sendSessionStart(get().language, fullSnapshot);
+          voiceEngine.sendSessionStart(get().language, fullSnapshot, get().voiceModel);
           set({ phase: 'listening', assistantCaption: greeting });
           if (!get().isPaused) {
             beginLiveListening(nextSession);
@@ -788,7 +734,12 @@ export const useVoiceAgentStore = create<VoiceAgentState>((set, get) => {
       if (get().backendMode === 'sarvam_live') {
         const fullSnapshot = await buildFullFinanceContextSnapshot();
         if (get().sessionId !== nextSession || !get().liveOpen) return;
-        const sent = voiceEngine.sendUtterance(text, get().language, fullSnapshot);
+        const sent = voiceEngine.sendUtterance(
+          text,
+          get().language,
+          fullSnapshot,
+          get().voiceModel
+        );
         if (sent) {
           set({ phase: 'thinking' });
           return;
@@ -910,7 +861,7 @@ export const useVoiceAgentStore = create<VoiceAgentState>((set, get) => {
       set({ language: lang, sessionId: nextSession });
 
       if (isLive) {
-        voiceEngine.sendLanguageConfig(lang);
+        voiceEngine.sendLanguageConfig(lang, get().voiceModel);
         return;
       }
 
@@ -920,6 +871,16 @@ export const useVoiceAgentStore = create<VoiceAgentState>((set, get) => {
         (get().phase === 'listening' || get().phase === 'confirming');
       if (wasListening) {
         beginLocalListening(nextSession);
+      }
+    },
+
+    setVoiceModel: (modelId) => {
+      const clean = modelId.trim();
+      if (!clean) return;
+      haptics.selection();
+      set({ voiceModel: clean });
+      if (get().backendMode === 'sarvam_live' && voiceEngine.isLiveConnected()) {
+        voiceEngine.sendLanguageConfig(get().language, clean);
       }
     },
 
@@ -976,6 +937,7 @@ export const useVoiceAgentStore = create<VoiceAgentState>((set, get) => {
     },
 
     exitLiveSession: () => {
+      connectionGeneration++;
       const nextSession = get().sessionId + 1;
       pendingLiveAssistantText = '';
       lastLiveUserText = '';

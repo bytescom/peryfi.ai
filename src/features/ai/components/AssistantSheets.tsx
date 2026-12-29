@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useShallow } from 'zustand/react/shallow';
 import {
   Check,
+  Cpu,
   MessageSquare,
   Plus,
   Sparkles,
@@ -11,9 +13,54 @@ import { Button } from '@/components/common/Button';
 import { GlassSheet } from '@/components/glass/GlassSheet';
 import { GlassSurface } from '@/components/glass/GlassSurface';
 import { Theme, withAlpha } from '@/constants/theme';
+import type { SarvamModelCategory } from '@/lib/aiClient';
+import { useAiChatStore } from '@/stores/aiChatStore';
 import { haptics } from '@/utils/haptics';
 import type { AIConversationThread, AssistantMode } from '../types';
 import { ASSISTANT_MODES } from '../utils/localAssistant';
+
+const CATEGORY_META: Record<
+  SarvamModelCategory,
+  { label: string; bg: string; fg: string; border: string }
+> = {
+  voice: {
+    label: 'Voice',
+    bg: withAlpha(Theme.colors.chartTeal, 0.12),
+    fg: Theme.colors.chartTealInk,
+    border: withAlpha(Theme.colors.chartTeal, 0.28),
+  },
+  reasoning: {
+    label: 'Reasoning',
+    bg: withAlpha(Theme.colors.primary, 0.09),
+    fg: Theme.colors.primary,
+    border: withAlpha(Theme.colors.primary, 0.22),
+  },
+  fast: {
+    label: 'Fast',
+    bg: withAlpha(Theme.colors.amber, 0.14),
+    fg: Theme.colors.chartAmberInk,
+    border: withAlpha(Theme.colors.amber, 0.3),
+  },
+  agent: {
+    label: 'Agent',
+    bg: withAlpha(Theme.colors.chartIndigo, 0.11),
+    fg: Theme.colors.chartIndigoDeep,
+    border: withAlpha(Theme.colors.chartIndigo, 0.25),
+  },
+  vision: {
+    label: 'Vision',
+    bg: withAlpha(Theme.colors.statusBlue, 0.1),
+    fg: Theme.colors.statusBlue,
+    border: withAlpha(Theme.colors.statusBlue, 0.24),
+  },
+};
+
+function formatContextWindow(tokens: number): string {
+  if (tokens >= 1024) {
+    return `${Math.round(tokens / 1024)}K`;
+  }
+  return String(tokens);
+}
 
 export interface AssistantModeHistorySheetProps {
   visible: boolean;
@@ -38,6 +85,34 @@ export function AssistantModeHistorySheet({
   onSelectThread,
   onDeleteThread,
 }: AssistantModeHistorySheetProps) {
+  const {
+    selectedModel,
+    availableModels,
+    sarvamConfigured,
+    setSelectedModel,
+    refreshAvailableModels,
+  } = useAiChatStore(
+    useShallow((s) => ({
+      selectedModel: s.selectedModel,
+      availableModels: s.availableModels,
+      sarvamConfigured: s.sarvamConfigured,
+      setSelectedModel: s.setSelectedModel,
+      refreshAvailableModels: s.refreshAvailableModels,
+    }))
+  );
+
+  const refreshedForOpenRef = useRef(false);
+  useEffect(() => {
+    if (visible && !refreshedForOpenRef.current) {
+      refreshedForOpenRef.current = true;
+      void refreshAvailableModels();
+    } else if (!visible) {
+      refreshedForOpenRef.current = false;
+    }
+  }, [visible, refreshAvailableModels]);
+
+  const isLive = sarvamConfigured === true;
+
   return (
     <GlassSheet
       visible={visible}
@@ -70,6 +145,99 @@ export function AssistantModeHistorySheet({
                       <Text style={styles.modeTitle}>{mode.label}</Text>
                       <Text style={styles.modeSubtitle} numberOfLines={2}>
                         {mode.subtitle}
+                      </Text>
+                    </View>
+                    <View
+                      style={[
+                        styles.modeCheck,
+                        selected ? styles.modeCheckActive : styles.modeCheckIdle,
+                      ]}>
+                      {selected ? (
+                        <Check size={14} color={Theme.colors.white} strokeWidth={2.6} />
+                      ) : null}
+                    </View>
+                  </View>
+                </GlassSurface>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
+      <View style={styles.sheetSection}>
+        <View style={styles.modelHeaderWrap}>
+          <View style={styles.modelHeadingRow}>
+            <Cpu size={13.5} color={Theme.colors.primary} strokeWidth={2.2} />
+            <Text style={[styles.sectionLabel, styles.sectionLabelInline]}>
+              Sarvam Token Factory Model
+            </Text>
+          </View>
+          <View
+            style={[
+              styles.statusBadge,
+              isLive ? styles.statusBadgeLive : styles.statusBadgeFallback,
+            ]}>
+            <View
+              style={[
+                styles.statusDot,
+                isLive ? styles.statusDotLive : styles.statusDotFallback,
+              ]}
+            />
+            <Text
+              style={[
+                styles.statusBadgeText,
+                isLive ? styles.statusBadgeTextLive : styles.statusBadgeTextFallback,
+              ]}>
+              {isLive
+                ? 'Sarvam Cloud Live'
+                : 'Local Fallback · Add SARVAM_API_KEY in backend/.env'}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.modeList}>
+          {availableModels.map((model) => {
+            const selected = model.id === selectedModel;
+            const cat = CATEGORY_META[model.category] ?? CATEGORY_META.reasoning;
+            return (
+              <Pressable
+                key={model.id}
+                onPress={() => {
+                  haptics.selection();
+                  setSelectedModel(model.id);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`${model.label} by ${model.provider}, ${cat.label}, ${formatContextWindow(model.contextWindow)} context`}
+                accessibilityState={{ selected }}>
+                <GlassSurface
+                  tone="light"
+                  mode="static"
+                  radius={18}
+                  style={[styles.modeCard, selected && styles.modeCardSelected]}>
+                  <View style={[styles.zLayer, styles.modeRowInner]}>
+                    <View style={styles.modeTextWrap}>
+                      <View style={styles.modelTitleRow}>
+                        <Text style={styles.modeTitle}>{model.label}</Text>
+                        <Text style={styles.modelProvider}>· {model.provider}</Text>
+                      </View>
+                      <View style={styles.modelMetaRow}>
+                        <View
+                          style={[
+                            styles.metaPill,
+                            { backgroundColor: cat.bg, borderColor: cat.border },
+                          ]}>
+                          <Text style={[styles.metaPillText, { color: cat.fg }]}>
+                            {cat.label}
+                          </Text>
+                        </View>
+                        <View style={styles.contextPill}>
+                          <Text style={styles.contextPillText}>
+                            {formatContextWindow(model.contextWindow)} ctx
+                          </Text>
+                        </View>
+                      </View>
+                      <Text style={styles.modeSubtitle} numberOfLines={2}>
+                        {model.description}
                       </Text>
                     </View>
                     <View
@@ -187,6 +355,103 @@ const styles = StyleSheet.create({
   },
   modeList: {
     gap: 8,
+  },
+  modelHeaderWrap: {
+    gap: 7,
+    marginBottom: 10,
+  },
+  modelHeadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginLeft: 4,
+  },
+  sectionLabelInline: {
+    marginBottom: 0,
+    marginLeft: 0,
+  },
+  statusBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Theme.radii.full,
+    borderWidth: 1,
+    marginLeft: 2,
+  },
+  statusBadgeLive: {
+    backgroundColor: withAlpha(Theme.colors.growth, 0.14),
+    borderColor: withAlpha(Theme.colors.growth, 0.34),
+  },
+  statusBadgeFallback: {
+    backgroundColor: withAlpha(Theme.colors.amber, 0.14),
+    borderColor: withAlpha(Theme.colors.amber, 0.34),
+  },
+  statusDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  statusDotLive: {
+    backgroundColor: Theme.colors.growth,
+  },
+  statusDotFallback: {
+    backgroundColor: Theme.colors.chartAmberDeep,
+  },
+  statusBadgeText: {
+    fontFamily: Theme.font.semibold,
+    fontSize: 11.5,
+    flexShrink: 1,
+  },
+  statusBadgeTextLive: {
+    color: Theme.colors.growthDeep,
+  },
+  statusBadgeTextFallback: {
+    color: Theme.colors.chartAmberInk,
+  },
+  modelTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    flexWrap: 'wrap',
+    gap: 5,
+  },
+  modelProvider: {
+    fontFamily: Theme.font.medium,
+    fontSize: 12,
+    color: Theme.colors.muted,
+  },
+  modelMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginVertical: 2,
+  },
+  metaPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: Theme.radii.full,
+    borderWidth: 1,
+  },
+  metaPillText: {
+    fontFamily: Theme.font.bold,
+    fontSize: 10.5,
+    letterSpacing: 0.2,
+  },
+  contextPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: Theme.radii.full,
+    backgroundColor: withAlpha(Theme.colors.primaryDeep, 0.06),
+    borderWidth: 1,
+    borderColor: withAlpha(Theme.colors.primaryDeep, 0.1),
+  },
+  contextPillText: {
+    fontFamily: Theme.font.semibold,
+    fontSize: 10.5,
+    color: Theme.colors.textCharcoal,
   },
   zLayer: {
     position: 'relative',

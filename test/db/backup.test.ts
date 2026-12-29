@@ -1,3 +1,4 @@
+import { setActiveUserId, clearActiveLedger } from '../../src/db/queries/activeUser';
 import { createMemoryDb } from '../../src/db/memoryDb';
 import { runMigrations } from '../../src/db/migrations';
 import { createAccount } from '../../src/db/queries/accounts';
@@ -10,6 +11,20 @@ describe('backup', () => {
   beforeEach(() => {
     db.reset();
     runMigrations(db);
+  });
+
+  it('isolates backups, restores and ledger resets on shared devices', async () => {
+    setActiveUserId('first', db);
+    await createAccount({ name: 'Private', type: 'cash', initialBalance: 1 }, db);
+    const first = exportBackup(db);
+    setActiveUserId('second', db);
+    await createAccount({ name: 'Second', type: 'cash', initialBalance: 2 }, db);
+    expect(exportBackup(db).tables.accounts.map(a => a.name)).toEqual(['Second']);
+    expect(() => importBackup(first, db)).toThrow('different account');
+    expect(exportBackup(db).tables.accounts.map(a => a.name)).toEqual(['Second']);
+    clearActiveLedger(db);
+    setActiveUserId('first', db);
+    expect(exportBackup(db).tables.accounts.map(a => a.name)).toEqual(['Private']);
   });
 
   it('restores accounts and transactions from JSON', async () => {

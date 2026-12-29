@@ -5,7 +5,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
-from ..agent.graph import run_langgraph_turn
+from ..agent.graph import clear_thread_checkpointer, run_langgraph_turn
 from ..auth import AuthenticatedUser, get_current_user
 from ..config import settings
 from ..schemas import (
@@ -45,6 +45,8 @@ async def chat_completion(
         )
 
     conversation_id = payload.conversation_id or str(uuid4())
+    # The client sends history. Isolate each request and discard the sensitive snapshot afterwards.
+    thread_id = f"chat:{user.id}:{uuid4()}"
     now = datetime.now(timezone.utc).isoformat()
 
     last_user_idx = -1
@@ -61,12 +63,13 @@ async def chat_completion(
 
     try:
         outcome = await run_langgraph_turn(
-            thread_id=conversation_id,
+            thread_id=thread_id,
             user_text=user_text,
             user_id=user.id,
             finance_context=payload.finance_context,
             language=payload.language or "auto",
             mode="chat",
+            model=payload.model,
             history_seed=history_seed,
         )
     except httpx.HTTPStatusError as exc:
@@ -85,7 +88,12 @@ async def chat_completion(
             detail=f"Agent chat failed: {exc}",
         ) from exc
 
+    finally:
+        clear_thread_checkpointer(thread_id)
+
     reply_text = outcome.text.strip()
+    if outcome.pending_proposals:
+        reply_text = "I haven't saved anything. Please use the transaction or planning screen to review and confirm this change."
     if not reply_text:
         reply_text = "I couldn't generate a response just now. Please try asking again."
 
@@ -104,5 +112,6 @@ async def chat_completion(
             "Check my budget status",
             "Log a ₹250 lunch expense",
         ],
+        model_used=outcome.model_used,
     )
     return ApiResponseEnvelope(success=True, data=response)

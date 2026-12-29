@@ -1,7 +1,8 @@
-import * as Sentry from '@sentry/react-native';
+import { sanitizeData } from './sentryRedaction';
 
 /**
- * Captures an error or exception to Sentry with optional additional context.
+ * Local-only logging shim while Sentry is removed for the new app setup.
+ * Keeps existing call sites intact without importing `@sentry/react-native`.
  */
 export function captureError(
   error: unknown,
@@ -9,45 +10,30 @@ export function captureError(
 ): string | undefined {
   if (!error) return undefined;
 
-  if (typeof error === 'string') {
-    return Sentry.captureMessage(error, { extra: context });
+  if (typeof __DEV__ !== 'undefined' && __DEV__) {
+    const safeError = sanitizeData(
+      error instanceof Error ? { name: error.name, message: error.message } : error
+    );
+    const safeContext = context ? sanitizeData(context) : undefined;
+    console.error('[error]', safeError, safeContext);
   }
 
-  return Sentry.captureException(error, { extra: context });
+  return 'local-logged';
 }
 
 /**
- * Associates subsequent Sentry error reports and performance traces with the active user.
+ * No-op user context setter kept for compatibility while Sentry is removed.
  */
 export function setSentryUser(
-  user: { id: string; email?: string; username?: string } | null
-): void {
-  if (user) {
-    Sentry.setUser({
-      id: user.id,
-      email: user.email,
-      username: user.username,
-    });
-  } else {
-    Sentry.setUser(null);
-  }
-}
+  _user: { id: string; email?: string; username?: string } | null
+): void {}
 
 /**
- * Records a lightweight breadcrumb to help reconstruct the timeline before an error.
+ * No-op breadcrumb recorder kept for compatibility while Sentry is removed.
  */
-export function addSentryBreadcrumb(breadcrumb: {
+export function addSentryBreadcrumb(_breadcrumb: {
   message: string;
   category?: string;
   level?: 'info' | 'warning' | 'error' | 'debug';
   data?: Record<string, unknown>;
-}): void {
-  Sentry.addBreadcrumb({
-    message: breadcrumb.message,
-    category: breadcrumb.category || 'app',
-    level: breadcrumb.level || 'info',
-    data: breadcrumb.data,
-  });
-}
-
-export { Sentry };
+}): void {}

@@ -305,7 +305,7 @@ export function TransactionEditorScreen() {
     return accounts[0]?.name || 'Cash';
   });
 
-  // Receipt / Attachment State (Supabase Storage & Offline-First)
+  // Receipt / Attachment State (Supabase Storage & local cache)
   const initialReceipt = useMemo(() => {
     if (paramReceipt) return paramReceipt;
     if (targetTx?.note) {

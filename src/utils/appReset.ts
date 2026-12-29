@@ -1,3 +1,4 @@
+import { clearActiveLedger } from '../db/queries/activeUser';
 import { Platform } from 'react-native';
 import { expoDb, DEFAULT_CATEGORIES, generateUUID } from '../db/client';
 import { localDateISO } from './dates';
@@ -22,14 +23,7 @@ export async function resetAppToFreshState(): Promise<void> {
   // 1. Wipe SQLite tables
   try {
     expoDb.withTransactionSync(() => {
-      expoDb.runSync('DELETE FROM transactions');
-      expoDb.runSync('DELETE FROM budgets');
-      expoDb.runSync('DELETE FROM goals');
-      expoDb.runSync('DELETE FROM recurring_rules');
-      expoDb.runSync('DELETE FROM loans');
-      expoDb.runSync('DELETE FROM activity_log');
-      expoDb.runSync('DELETE FROM attachments');
-      expoDb.runSync('DELETE FROM accounts');
+      clearActiveLedger(expoDb, true);
       expoDb.runSync('DELETE FROM settings');
 
       // Re-insert pristine default settings
@@ -85,7 +79,7 @@ export async function resetAppToFreshState(): Promise<void> {
   // 5. Clear web localStorage fallback if running in browser
   if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
     try {
-      window.localStorage.removeItem('peryfi_web_db_v2');
+      // Keep the partitioned database for other accounts on this browser.
       window.localStorage.removeItem('fiscally_web_db_v2');
       window.localStorage.removeItem('peryfi_onboarding_completed_v1');
       window.localStorage.removeItem('fiscally_onboarding_completed_v1');

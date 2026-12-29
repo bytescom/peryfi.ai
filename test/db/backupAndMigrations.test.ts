@@ -1,7 +1,7 @@
 import { createMemoryDb } from '../../src/db/memoryDb';
 import { SCHEMA_V1 } from '../../src/db/schemaSql';
 import { runMigrations } from '../../src/db/migrations';
-import { exportBackup, importBackup, type BackupFile } from '../../src/db/queries/backup';
+import { importBackup, type BackupFile } from '../../src/db/queries/backup';
 import { createAccount, getAccounts } from '../../src/db/queries/accounts';
 import { createTransaction, getTransactions } from '../../src/db/queries/transactions';
 import { setActiveUserId } from '../../src/db/queries/activeUser';
@@ -53,7 +53,7 @@ describe('Priority 1 - Issue 9: Database Migrations and Backup Restoration Valid
       // Simulate a failure on transactions table insertion
       const originalRunSync = db.runSync;
       db.runSync = function (sql: string, params?: unknown[]) {
-        if (sql.includes('INSERT OR REPLACE INTO transactions')) {
+        if (/INSERT (?:OR REPLACE )?INTO transactions/i.test(sql)) {
           throw new Error('Disk full during transaction restoration');
         }
         return originalRunSync.call(db, sql, params);

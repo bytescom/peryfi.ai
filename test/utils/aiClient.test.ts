@@ -5,6 +5,10 @@ import {
   sendChatMessage,
   proposeAgentAction,
   executeAgentAction,
+  fetchAvailableModels,
+  DEFAULT_CHAT_MODEL,
+  DEFAULT_VOICE_MODEL,
+  SARVAM_TOKEN_FACTORY_MODELS,
   AiClientError,
 } from '../../src/lib/aiClient';
 import * as supabaseModule from '../../src/lib/supabase';
@@ -182,6 +186,152 @@ describe('aiClient', () => {
           approved: true,
         })
       ).rejects.toThrow('Invalid action parameters');
+    });
+
+    it('forwards model field in sendChatMessage payload', async () => {
+      (supabaseModule.getAuthSession as jest.Mock).mockResolvedValue({
+        access_token: 'fake-jwt-token-xyz',
+      });
+
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: {
+            conversation_id: 'conv-456',
+            message: { sender: 'assistant', content: 'Switched model.' },
+            citations: [],
+            suggested_followups: [],
+            model_used: 'qwen38-27b',
+          },
+        }),
+      });
+
+      const response = await sendChatMessage({
+        messages: [{ sender: 'user', content: 'Analyze my spending' }],
+        model: 'qwen38-27b',
+      });
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        'http://localhost:8000/api/v1/chat',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            messages: [{ sender: 'user', content: 'Analyze my spending' }],
+            model: 'qwen38-27b',
+          }),
+        })
+      );
+      expect(response.model_used).toBe('qwen38-27b');
+    });
+  });
+
+  describe('Sarvam Token Factory model catalog', () => {
+    it('exports all 10 exact model IDs and matching defaults', () => {
+      const expectedIds = [
+        'sarvam-105b-conversations',
+        'sarvam-105b',
+        'deepseekv4.1-flash-1017-interactive',
+        'deepseekv4.1-flash-1017',
+        'deepseekv4.1-flash-1214',
+        'glm5.3',
+        'glm5.3-flash',
+        'gemma4',
+        'qwen38-27b',
+        'kimi-k3.1-pro',
+      ];
+
+      expect(SARVAM_TOKEN_FACTORY_MODELS).toHaveLength(10);
+      expect(SARVAM_TOKEN_FACTORY_MODELS.map((m) => m.id)).toEqual(expectedIds);
+      expect(DEFAULT_CHAT_MODEL).toBe('sarvam-105b');
+      expect(DEFAULT_VOICE_MODEL).toBe('sarvam-105b-conversations');
+      expect(SARVAM_TOKEN_FACTORY_MODELS.every((m) => m.voiceReady)).toBe(true);
+    });
+
+    it('fetchAvailableModels maps snake_case backend JSON cleanly', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: {
+            sarvam_configured: true,
+            base_url: 'https://api.sarvam.ai/v2',
+            default_chat_model: 'sarvam-105b',
+            default_voice_model: 'sarvam-105b-conversations',
+            stt_model: 'saaras:v4',
+            tts_model: 'bulbul:v4-flash',
+            tts_speaker: 'shubh_enhi_ads',
+            models: [
+              {
+                id: 'gemma4',
+                label: 'Gemma 4 31B',
+                provider: 'Google',
+                category: 'vision',
+                context_window: 262144,
+                supports_tools: true,
+                voice_ready: true,
+                description: 'Long-context multimodal model',
+              },
+            ],
+          },
+        }),
+      });
+
+      const result = await fetchAvailableModels();
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        'http://localhost:8000/api/v1/models',
+        expect.objectContaining({ method: 'GET' })
+      );
+      expect(result.sarvamConfigured).toBe(true);
+      expect(result.baseUrl).toBe('https://api.sarvam.ai/v2');
+      expect(result.defaultChatModel).toBe('sarvam-105b');
+      expect(result.defaultVoiceModel).toBe('sarvam-105b-conversations');
+      expect(result.sttModel).toBe('saaras:v4');
+      expect(result.ttsModel).toBe('bulbul:v4-flash');
+      expect(result.ttsSpeaker).toBe('shubh_enhi_ads');
+      expect(result.models).toEqual([
+        {
+          id: 'gemma4',
+          label: 'Gemma 4 31B',
+          provider: 'Google',
+          category: 'vision',
+          contextWindow: 262144,
+          supportsTools: true,
+          voiceReady: true,
+          description: 'Long-context multimodal model',
+        },
+      ]);
+    });
+
+    it('fetchAvailableModels falls back cleanly on network failure', async () => {
+      mockFetch.mockRejectedValueOnce(new Error('Network unreachable'));
+
+      const result = await fetchAvailableModels();
+
+      expect(result).toEqual({
+        sarvamConfigured: false,
+        models: SARVAM_TOKEN_FACTORY_MODELS,
+        defaultChatModel: DEFAULT_CHAT_MODEL,
+        defaultVoiceModel: DEFAULT_VOICE_MODEL,
+        sttModel: 'saaras:v4',
+        ttsModel: 'bulbul:v4-flash',
+        ttsSpeaker: 'shubh_enhi_ads',
+      });
+    });
+
+    it('fetchAvailableModels falls back cleanly on non-OK HTTP response', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+      });
+
+      const result = await fetchAvailableModels();
+
+      expect(result.sarvamConfigured).toBe(false);
+      expect(result.models).toHaveLength(10);
+      expect(result.defaultChatModel).toBe(DEFAULT_CHAT_MODEL);
+      expect(result.defaultVoiceModel).toBe(DEFAULT_VOICE_MODEL);
     });
   });
 });

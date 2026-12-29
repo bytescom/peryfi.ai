@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
 
-from ..agent.graph import resume_langgraph_approval, run_langgraph_turn
+from ..agent.graph import clear_thread_checkpointer, is_thread_paused_for_approval, resume_langgraph_approval, run_langgraph_turn
 from ..auth import AuthenticatedUser, verify_supabase_token
 from ..config import settings
 from ..services.sarvam_client import (
@@ -19,6 +19,7 @@ from ..services.sarvam_client import (
     split_complete_sentences,
     stream_tts_ws,
 )
+from ..services.sarvam_models import SARVAM_TOKEN_FACTORY_MODELS, resolve_model_id
 
 router = APIRouter(tags=["voice"])
 
@@ -43,6 +44,7 @@ async def voice_websocket(
 
     await websocket.accept()
 
+    active_model: str = resolve_model_id(None, "voice")
     mode = "sarvam_live" if settings.is_sarvam_configured else "local_fallback"
     await websocket.send_json(
         {
@@ -51,7 +53,8 @@ async def voice_websocket(
             "user_id": user.id,
             "stt_model": settings.sarvam_stt_model,
             "tts_model": settings.sarvam_tts_model,
-            "llm_model": settings.sarvam_live_llm_model,
+            "llm_model": active_model,
+            "available_models": [m["id"] for m in SARVAM_TOKEN_FACTORY_MODELS],
             "sarvam_configured": settings.is_sarvam_configured,
         }
     )
@@ -173,6 +176,7 @@ async def voice_websocket(
                 finance_context=finance_context,
                 language=effective_lang,
                 mode="voice",
+                model=active_model,
                 on_step=_on_step,
                 on_client_action=_on_client_action,
                 on_text_delta=_on_text_delta,
@@ -251,8 +255,11 @@ async def voice_websocket(
                         await safe_send(
                             {"type": "transcript.final", "text": text, "language": lang}
                         )
-                        await cancel_active_turn(emit_interrupted=False)
-                        start_turn(text, lang)
+                        # The client handles approval locally. A new graph turn
+                        # would reject the pending proposal before its reply.
+                        if not is_thread_paused_for_approval(session_id):
+                            await cancel_active_turn(emit_interrupted=False)
+                            start_turn(text, lang)
                 elif ev_name == "error":
                     await safe_send(
                         {
@@ -343,6 +350,9 @@ async def voice_websocket(
                     active_language = lang.strip()
                     if stt is not None and stt.is_connected:
                         await stt.update_language(active_language)
+                requested_model = payload.get("model")
+                if isinstance(requested_model, str) and requested_model.strip():
+                    active_model = resolve_model_id(requested_model, "voice")
                 stt_connect_failed = False
             elif msg_type == "config":
                 lang = payload.get("language")
@@ -350,7 +360,17 @@ async def voice_websocket(
                     active_language = lang.strip()
                     if stt is not None and stt.is_connected:
                         await stt.update_language(active_language)
+                requested_model = payload.get("model")
+                if isinstance(requested_model, str) and requested_model.strip():
+                    active_model = resolve_model_id(requested_model, "voice")
                 stt_connect_failed = False
+                await safe_send(
+                    {
+                        "type": "config.updated",
+                        "language": active_language,
+                        "model": active_model,
+                    }
+                )
             elif msg_type == "audio":
                 audio_b64 = payload.get("data")
                 if settings.is_sarvam_configured and isinstance(audio_b64, str) and audio_b64:
@@ -360,7 +380,10 @@ async def voice_websocket(
             elif msg_type == "approval":
                 if isinstance(payload.get("finance_context"), dict):
                     finance_context = payload["finance_context"]
-                approved = bool(payload.get("approved"))
+                if not isinstance(payload.get("approved"), bool):
+                    await safe_send({"type": "error", "message": "Explicit approval required"})
+                    continue
+                approved = payload["approved"]
                 result_summary = str(payload.get("result_summary") or "").strip()
                 await resume_langgraph_approval(
                     session_id,
@@ -377,6 +400,9 @@ async def voice_websocket(
                 turn_lang = lang.strip() if isinstance(lang, str) and lang.strip() else active_language
                 if isinstance(lang, str) and lang.strip():
                     active_language = turn_lang
+                requested_model = payload.get("model")
+                if isinstance(requested_model, str) and requested_model.strip():
+                    active_model = resolve_model_id(requested_model, "voice")
                 text = str(payload.get("text") or "").strip()
                 if not text:
                     continue
@@ -395,6 +421,7 @@ async def voice_websocket(
         return
     finally:
         await cancel_active_turn(emit_interrupted=False)
+        clear_thread_checkpointer(session_id)
         if stt_reader_task is not None and not stt_reader_task.done():
             stt_reader_task.cancel()
             with suppress(asyncio.CancelledError):

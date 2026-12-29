@@ -45,8 +45,6 @@ async function checkSchema() {
   console.log('Endpoint:', url);
   let totalTables = 0;
   let passedTables = 0;
-  let totalColumns = 0;
-  let passedColumns = 0;
 
   for (const [table, columns] of Object.entries(tables)) {
     totalTables++;
@@ -70,8 +68,6 @@ async function checkSchema() {
 
       if (colRes.ok) {
         passedTables++;
-        passedColumns += columns.length;
-        totalColumns += columns.length;
         console.log(`✅ [${table}] (${columns.length} columns verified): OK`);
       } else {
         const err = await colRes.text();
@@ -85,10 +81,7 @@ async function checkSchema() {
   // 3. Check Storage bucket 'receipts'
   try {
     const bucketRes = await fetch(`${url}/storage/v1/bucket/receipts`, {
-      headers: {
-        apikey: key,
-        Authorization: `Bearer ${key}`,
-      },
+      headers: authHeaders(),
     });
     if (bucketRes.ok) {
       console.log(`✅ Storage Bucket [receipts]: OK`);

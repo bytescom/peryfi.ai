@@ -2,84 +2,55 @@ import {
   captureError,
   setSentryUser,
   addSentryBreadcrumb,
-  Sentry,
 } from '../../src/lib/logging/sentry';
 
-describe('Sentry logging service', () => {
+describe('Local logging shim (Sentry removed)', () => {
+  let errorSpy: jest.SpyInstance;
+
   beforeEach(() => {
-    jest.clearAllMocks();
+    errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    errorSpy.mockRestore();
   });
 
   describe('captureError', () => {
-    it('captures Error instances via Sentry.captureException', () => {
+    it('handles Error instances without throwing', () => {
       const err = new Error('Database transaction failed');
-      captureError(err, { table: 'transactions' });
-
-      expect(Sentry.captureException).toHaveBeenCalledWith(err, {
-        extra: { table: 'transactions' },
-      });
+      expect(captureError(err, { table: 'transactions' })).toBe('local-logged');
     });
 
-    it('captures string errors via Sentry.captureMessage', () => {
-      captureError('Warning: Network degradation', { pingMs: 4500 });
-
-      expect(Sentry.captureMessage).toHaveBeenCalledWith('Warning: Network degradation', {
-        extra: { pingMs: 4500 },
-      });
+    it('handles string errors without throwing', () => {
+      expect(captureError('Warning: Network degradation', { pingMs: 4500 })).toBe('local-logged');
     });
 
     it('returns undefined and ignores falsy errors', () => {
-      const result = captureError(null);
-      expect(result).toBeUndefined();
-      expect(Sentry.captureException).not.toHaveBeenCalled();
-      expect(Sentry.captureMessage).not.toHaveBeenCalled();
+      expect(captureError(null)).toBeUndefined();
+      expect(errorSpy).not.toHaveBeenCalled();
     });
   });
 
   describe('setSentryUser', () => {
-    it('sets active user context on Sentry', () => {
-      setSentryUser({ id: 'user-uuid-456', email: 'user@peryfi.app', username: 'TestUser' });
-
-      expect(Sentry.setUser).toHaveBeenCalledWith({
-        id: 'user-uuid-456',
-        email: 'user@peryfi.app',
-        username: 'TestUser',
-      });
-    });
-
-    it('clears active user when null is provided', () => {
-      setSentryUser(null);
-
-      expect(Sentry.setUser).toHaveBeenCalledWith(null);
+    it('accepts user context and null without throwing', () => {
+      expect(() =>
+        setSentryUser({ id: 'user-uuid-456', email: 'user@peryfi.app', username: 'TestUser' })
+      ).not.toThrow();
+      expect(() => setSentryUser(null)).not.toThrow();
     });
   });
 
   describe('addSentryBreadcrumb', () => {
-    it('records breadcrumb with default app category and info level', () => {
-      addSentryBreadcrumb({ message: 'User opened settings' });
-
-      expect(Sentry.addBreadcrumb).toHaveBeenCalledWith({
-        message: 'User opened settings',
-        category: 'app',
-        level: 'info',
-        data: undefined,
-      });
-    });
-
-    it('records breadcrumb with custom category and level', () => {
-      addSentryBreadcrumb({
-        message: 'Sync network retry',
-        category: 'sync',
-        level: 'warning',
-        data: { attempt: 2 },
-      });
-
-      expect(Sentry.addBreadcrumb).toHaveBeenCalledWith({
-        message: 'Sync network retry',
-        category: 'sync',
-        level: 'warning',
-        data: { attempt: 2 },
-      });
+    it('accepts breadcrumbs with minimal or full metadata without throwing', () => {
+      expect(() => addSentryBreadcrumb({ message: 'User opened settings' })).not.toThrow();
+      expect(() =>
+        addSentryBreadcrumb({
+          message: 'Sync network retry',
+          category: 'sync',
+          level: 'warning',
+          data: { attempt: 2 },
+        })
+      ).not.toThrow();
     });
   });
 });

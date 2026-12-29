@@ -14,6 +14,7 @@ export const BACKUP_TABLES = [
   'recurring_rules',
   'loans',
   'activity_log',
+  'attachments',
 ] as const;
 
 export interface BackupFile {
@@ -23,15 +24,31 @@ export interface BackupFile {
   tables: Record<string, Record<string, unknown>[]>;
 }
 
+const portableSettings = new Set([
+  'currency', 'base_currency', 'locale', 'exchange_rate', 'exchange_rate_date',
+  'cycle_start_day', 'theme', 'animations',
+]);
+
 export function exportBackup(db: SyncDatabase = getDb(), exportedAt = new Date().toISOString()): BackupFile {
+  const owner = userWhereClause(undefined, getActiveUserId(db));
   const tables: BackupFile['tables'] = {};
   for (const name of BACKUP_TABLES) {
     // No catch: a read failure must fail the export, because a silently empty table
     // combined with import's delete-then-insert would erase live rows on restore.
     if (tableExists(db, name)) {
-      tables[name] = db.getAllSync<Record<string, unknown>>(`SELECT * FROM ${name}`);
+      if (name === 'settings') {
+        tables[name] = db.getAllSync<{ key: string; value: string }>('SELECT key, value FROM settings')
+          .filter(row => portableSettings.has(row.key));
+      } else {
+        tables[name] = db.getAllSync<Record<string, unknown>>(`SELECT * FROM ${name} WHERE ${owner.sql}`, owner.params);
+      }
+      if (name === 'attachments') {
+        tables[name] = tables[name].filter(row => row.storage_path).map(row => ({ ...row, local_uri: null, sync_error: null }));
+      }
     } else {
-      tables[name] = [];
+      if (name === 'accounts' || name === 'categories' || name === 'transactions') {
+        throw new Error(`Missing ledger table ${name}`);
+      }
     }
   }
   return { app: 'peryfi', version: 1, exportedAt, tables };
@@ -91,6 +108,8 @@ export function importBackup(file: BackupFile, db: SyncDatabase = getDb()): void
   db.withTransactionSync(() => {
     // Partitioned deletion: delete active user records from domain tables
     for (const name of [...BACKUP_TABLES].reverse()) {
+      if (!Array.isArray(file.tables[name])) continue;
+      if (name === 'attachments') continue; // Preserve local-only receipts.
       if (name === 'settings') continue; // Do not delete device-specific security settings
       if (tableExists(db, name)) {
         const cols = columnsOf(db, name);
@@ -124,23 +143,7 @@ export function importBackup(file: BackupFile, db: SyncDatabase = getDb()): void
         if (name === 'settings') {
           // Never overwrite device-specific local security or sync-state settings from backup file
           const key = String(adjustedRow.key || '');
-          if (
-            [
-              'app_lock_pin',
-              'auto_lock_seconds',
-              'biometric_unlock',
-              'screenshot_block',
-              'app_lock_enabled',
-              'pin_enabled',
-              'active_user_id',
-              'last_synced_at',
-              'last_synced_user_id',
-              'clock_offset_ms',
-            ].includes(key) ||
-            key.startsWith('sync_wm:')
-          ) {
-            continue;
-          }
+          if (!portableSettings.has(key)) continue;
         } else {
           // Validate core financial invariants before writing to database
           const moneyColumns = MONEY_COLUMNS[name];
@@ -164,13 +167,24 @@ export function importBackup(file: BackupFile, db: SyncDatabase = getDb()): void
             if (!adjustedRow.name || typeof adjustedRow.name !== 'string') continue;
           }
 
+          if (hasUserIdCol && adjustedRow.user_id && adjustedRow.user_id !== 'guest' && adjustedRow.user_id !== userId) {
+            throw new Error('This backup contains records from a different account.');
+          }
           // Ensure ownership belongs to active user partition
           if (hasUserIdCol) {
             adjustedRow.user_id = userId;
           }
+          if (name === 'attachments') {
+            // Merge cloud references without overwriting local receipts or trusting file URIs.
+            if (!userId || typeof adjustedRow.storage_path !== 'string' ||
+                !adjustedRow.storage_path.startsWith(`${userId}/`) ||
+                db.getAllSync('SELECT id FROM attachments WHERE id = ?', [adjustedRow.id]).length) continue;
+            adjustedRow.local_uri = null;
+            adjustedRow.sync_error = null;
+          }
           // Mark as pending_insert so sync uploads to cloud account
           if (hasSyncStatusCol) {
-            adjustedRow.sync_status = 'pending_insert';
+            adjustedRow.sync_status = name === 'attachments' ? 'synced' : 'pending_insert';
           }
         }
 
@@ -180,7 +194,7 @@ export function importBackup(file: BackupFile, db: SyncDatabase = getDb()): void
 
         const placeholders = insertCols.map(() => '?').join(', ');
         db.runSync(
-          `INSERT OR REPLACE INTO ${name} (${insertCols.join(', ')}) VALUES (${placeholders})`,
+          `INSERT ${name === 'settings' ? 'OR REPLACE ' : ''}INTO ${name} (${insertCols.join(', ')}) VALUES (${placeholders})`,
           insertCols.map((col) => adjustedRow[col])
         );
       }

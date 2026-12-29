@@ -1,9 +1,10 @@
+import { useAuthStore } from '../../src/stores/authStore';
 import { createMemoryDb } from '../../src/db/memoryDb';
 import { runMigrations } from '../../src/db/migrations';
 import { setActiveUserId } from '../../src/db/queries/activeUser';
 import { createGoal, deleteGoal } from '../../src/db/queries/goals';
 import { createLoan, deleteLoan } from '../../src/db/queries/loans';
-import { getSetting, setSetting } from '../../src/db/queries/settings';
+import { setSetting } from '../../src/db/queries/settings';
 import { deleteUserAccountAndCloudData } from '../../src/utils/accountDeletion';
 import * as appResetModule from '../../src/utils/appReset';
 import * as supabaseModule from '../../src/lib/supabase';
@@ -132,33 +133,25 @@ describe('Sync Reliability, Account Switching, MemoryDb & Deletion Fixes', () =>
     expect(loanRow.updated_at).not.toBe('2020-01-01T00:00:00');
   });
 
-  it('deleteUserAccountAndCloudData targets activity_logs (plural) and deletes children before accounts', async () => {
-    const deleteOrder: string[] = [];
-    const mockClient = {
-      rpc: jest.fn().mockResolvedValue({ error: null }),
-      from: jest.fn((table: string) => ({
-        delete: jest.fn(() => {
-          deleteOrder.push(table);
-          return { eq: jest.fn().mockResolvedValue({ error: null }) };
-        }),
-        update: jest.fn(() => ({ eq: jest.fn().mockResolvedValue({ error: null }) })),
-      })),
+  it('preserves local data when the account RPC fails', async () => {
+    const client = {
+      rpc: jest.fn().mockResolvedValue({ error: { message: 'Deletion failed' } }),
+      from: jest.fn(),
       auth: {
         getSession: jest.fn().mockResolvedValue({
-          data: { session: { user: { id: 'usr-order-1' } } },
-          error: null,
+          data: { session: { user: { id: 'usr-order-1' } } }, error: null,
         }),
-        signOut: jest.fn().mockResolvedValue({ error: null }),
+        signOut: jest.fn(),
       },
     };
-    supabaseModule.setSupabaseClient(mockClient);
-
-    await deleteUserAccountAndCloudData();
-
-    expect(deleteOrder).toContain('activity_logs');
-    expect(deleteOrder).not.toContain('activity_log');
-    expect(deleteOrder.indexOf('transactions')).toBeLessThan(deleteOrder.indexOf('accounts'));
-    expect(deleteOrder.indexOf('goals')).toBeLessThan(deleteOrder.indexOf('accounts'));
+    const reset = jest.spyOn(appResetModule, 'resetAppToFreshState');
+    useAuthStore.setState({ user: { id: 'usr-order-1' } as any });
+    supabaseModule.setSupabaseClient(client);
+    expect((await deleteUserAccountAndCloudData()).success).toBe(false);
+    expect(client.rpc).toHaveBeenCalledWith('delete_user_account');
+    expect(client.from).not.toHaveBeenCalled();
+    expect(reset).not.toHaveBeenCalled();
+    expect(client.auth.signOut).not.toHaveBeenCalled();
   });
 
   it('memoryDb evaluates <> operator, LIMIT ? OFFSET ?, and nullable merchant predicates accurately', () => {

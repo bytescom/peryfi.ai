@@ -1,6 +1,4 @@
-import * as Sentry from '@sentry/react-native';
 import '@/lib/cryptoPolyfill';
-import { isRunningInExpoGo } from 'expo';
 import { syncReminders } from '@/lib/notifications/reminders';
 import { resolveLockState } from '@/lib/security/appLock';
 import { applyScreenshotBlock } from '@/lib/security/screenCapture';
@@ -12,7 +10,7 @@ import {
     Manrope_800ExtraBold,
     useFonts,
 } from '@expo-google-fonts/manrope';
-import { router, Stack, useGlobalSearchParams, useNavigationContainerRef, useRouter, useSegments } from 'expo-router';
+import { router, Stack, useGlobalSearchParams, useRouter, useSegments } from 'expo-router';
 import * as Linking from 'expo-linking';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useRef, useState } from 'react';
@@ -40,7 +38,6 @@ import { recordActivity, recordActivityOncePerDay } from '../utils/activityLog';
 import { installAlertShim } from '../utils/alertShim';
 import { setAnimationsEnabled } from '../utils/motion';
 import { installGlobalErrorHandler } from '../lib/logging/globalErrorHandler';
-import { sentryBeforeSend, sentryBeforeBreadcrumb } from '../lib/logging/sentryRedaction';
 
 import { performSync } from '../utils/syncManager';
 import { isUserSetupCompleted, setUserSetupCompleted } from '../utils/onboardingStorage';
@@ -85,31 +82,6 @@ function runDeferredMaintenance() {
 LogBox.ignoreLogs([
   "Can't perform a React state update on a component that hasn't mounted yet",
 ]);
-
-// Sentry Crash Reporting and Performance Monitoring
-const SENTRY_DSN = process.env.EXPO_PUBLIC_SENTRY_DSN;
-
-/**
- * `@sentry/react-native` 7.11 does not ship `expoRouterIntegration` yet, so Expo Router screens
- * are traced through the React Navigation integration instead. Created once at module scope so the
- * ref captured inside `RootLayout` lands on the same instance `Sentry.init` registered.
- */
-const navigationIntegration = Sentry.reactNavigationIntegration({
-  enableTimeToInitialDisplay: !isRunningInExpoGo(),
-});
-
-Sentry.init({
-  // An empty DSN would leave the SDK "enabled" with nowhere to send events, so gate on the DSN.
-  dsn: SENTRY_DSN || undefined,
-  enabled: Boolean(SENTRY_DSN) && !isRunningInExpoGo(),
-  sendDefaultPii: false,
-  // Docs recommend lowering the production rate; full sampling stays on for local development.
-  tracesSampleRate: __DEV__ ? 1.0 : 0.2,
-  enableNativeFramesTracking: !isRunningInExpoGo(),
-  integrations: [navigationIntegration],
-  beforeSend: sentryBeforeSend,
-  beforeBreadcrumb: sentryBeforeBreadcrumb,
-});
 
 /**
  * Route-level recovery for the whole stack. `AppErrorBoundary` stays as the outer net for
@@ -225,7 +197,6 @@ function NavigationAuthGuard({ children }: { children: React.ReactNode }) {
 }
 
 function RootLayout() {
-  const navigationContainerRef = useNavigationContainerRef();
   const motionAllowed = useMotionAllowed();
   const [isReady, setIsReady] = useState(false);
   const [initError, setInitError] = useState<string | null>(null);
@@ -324,12 +295,6 @@ function RootLayout() {
       SplashScreen.hideAsync().catch(() => {});
     }
   }, [isReady, fontsLoaded]);
-
-  // Expo Router owns the root NavigationContainer, so the tracing integration only starts
-  // collecting route transactions once it is handed the container's ref.
-  useEffect(() => {
-    navigationIntegration.registerNavigationContainer(navigationContainerRef);
-  }, [navigationContainerRef]);
 
   // Handle incoming OAuth deep links and callbacks (e.g. Google Sign-In).
   // Gated on readiness: failure toasts go through the global <Toast>, which mounts
@@ -497,7 +462,7 @@ function RootLayout() {
   return framed;
 }
 
-export default Sentry.wrap(RootLayout);
+export default RootLayout;
 
 const styles = StyleSheet.create({
   loadingContainer: {

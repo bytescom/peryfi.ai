@@ -32,6 +32,7 @@ import {
   CaptionsOff,
   Check,
   ChevronDown,
+  Cpu,
   Globe,
   Keyboard,
   Mic,
@@ -47,11 +48,50 @@ import { SUPPORTED_VOICE_LANGUAGES } from '@/features/ai/agent/agentEngine';
 import { LiveActionCards } from '@/features/ai/components/LiveActionCards';
 import { LiveVoiceWave } from '@/features/ai/components/LiveVoiceWave';
 import { WordBlurCaption } from '@/features/ai/components/WordBlurCaption';
+import type { SarvamModelCategory, SarvamModelInfo } from '@/lib/aiClient';
+import { useAiChatStore } from '@/stores/aiChatStore';
 import {
   registerAgentNavigator,
   registerVoiceLevelHandler,
   useVoiceAgentStore,
 } from '@/stores/voiceAgentStore';
+
+const SHORT_MODEL_LABELS: Record<string, string> = {
+  'sarvam-105b-conversations': '105B Live',
+  'sarvam-105b': '105B',
+  'deepseekv4.1-flash-1017-interactive': 'DeepSeek Live',
+  'deepseekv4.1-flash-1017': 'DeepSeek',
+  'deepseekv4.1-flash-1214': 'DeepSeek 1214',
+  'glm5.3': 'GLM 5.3',
+  'glm5.3-flash': 'GLM Flash',
+  gemma4: 'Gemma 4',
+  'qwen38-27b': 'Qwen 3.8',
+  'kimi-k3.1-pro': 'Kimi K3.1',
+};
+
+const MODEL_CATEGORY_LABELS: Record<SarvamModelCategory, string> = {
+  voice: 'Voice',
+  reasoning: 'Reasoning',
+  fast: 'Fast',
+  agent: 'Agent',
+  vision: 'Vision',
+};
+
+function getShortModelLabel(model: SarvamModelInfo | undefined, fallbackId: string): string {
+  const mapped = SHORT_MODEL_LABELS[model?.id ?? fallbackId];
+  if (mapped) return mapped;
+  if (model?.label) {
+    return model.label.replace(/^Sarvam\s+/i, '');
+  }
+  return fallbackId;
+}
+
+function formatContextWindow(tokens: number): string {
+  if (tokens >= 1024) {
+    return `${Math.round(tokens / 1024)}K`;
+  }
+  return String(tokens);
+}
 
 function StatusDot({
   phase,
@@ -130,6 +170,7 @@ export function VoiceAgentOverlay() {
     liveOpen,
     phase,
     language,
+    voiceModel,
     userCaption,
     assistantCaption,
     actionItems,
@@ -145,6 +186,7 @@ export function VoiceAgentOverlay() {
     confirmPendingAction,
     cancelPendingAction,
     setLanguage,
+    setVoiceModel,
     toggleMute,
     togglePause,
     toggleCaptions,
@@ -155,6 +197,7 @@ export function VoiceAgentOverlay() {
       liveOpen: s.liveOpen,
       phase: s.phase,
       language: s.language,
+      voiceModel: s.voiceModel,
       userCaption: s.userCaption,
       assistantCaption: s.assistantCaption,
       actionItems: s.actionItems,
@@ -170,6 +213,7 @@ export function VoiceAgentOverlay() {
       confirmPendingAction: s.confirmPendingAction,
       cancelPendingAction: s.cancelPendingAction,
       setLanguage: s.setLanguage,
+      setVoiceModel: s.setVoiceModel,
       toggleMute: s.toggleMute,
       togglePause: s.togglePause,
       toggleCaptions: s.toggleCaptions,
@@ -177,9 +221,11 @@ export function VoiceAgentOverlay() {
       finishExit: s.finishExit,
     }))
   );
+  const availableModels = useAiChatStore((s) => s.availableModels);
 
   const [layout, setLayout] = useState({ width: 390, height: 844 });
   const [langOpen, setLangOpen] = useState(false);
+  const [modelOpen, setModelOpen] = useState(false);
   const [typeBarOpen, setTypeBarOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const inputRef = useRef<TextInputInstance>(null);
@@ -220,6 +266,7 @@ export function VoiceAgentOverlay() {
     setWasOpen(liveOpen);
     if (!liveOpen) {
       setLangOpen(false);
+      setModelOpen(false);
       setTypeBarOpen(false);
       setDraft('');
     }
@@ -334,6 +381,11 @@ export function VoiceAgentOverlay() {
     setLangOpen(false);
   };
 
+  const handleSelectModel = (modelId: string) => {
+    setVoiceModel(modelId);
+    setModelOpen(false);
+  };
+
   const handleSendDraft = () => {
     const trimmed = draft.trim();
     if (!trimmed) return;
@@ -344,11 +396,13 @@ export function VoiceAgentOverlay() {
   const handleOpenTypeInstead = () => {
     setTypeBarOpen(true);
     setLangOpen(false);
+    setModelOpen(false);
   };
 
   const handleStageTap = () => {
-    if (langOpen) {
+    if (langOpen || modelOpen) {
       setLangOpen(false);
+      setModelOpen(false);
       return;
     }
     if (!isPaused && (phase === 'speaking' || phase === 'thinking')) {
@@ -362,6 +416,9 @@ export function VoiceAgentOverlay() {
   const currentLangShort =
     currentLangOption?.shortLabel ||
     (language === 'auto' ? 'Auto' : language.toUpperCase());
+
+  const currentModelOption = availableModels.find((m) => m.id === voiceModel);
+  const currentModelShort = getShortModelLabel(currentModelOption, voiceModel);
 
   const captionMode: 'listening' | 'speaking' =
     phase === 'speaking' || phase === 'confirming' ? 'speaking' : 'listening';
@@ -416,7 +473,7 @@ export function VoiceAgentOverlay() {
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View
-          {...(langOpen ? {} : panResponder.current?.panHandlers ?? {})}
+          {...(langOpen || modelOpen ? {} : panResponder.current?.panHandlers ?? {})}
           style={[
             styles.content,
             {
@@ -439,7 +496,10 @@ export function VoiceAgentOverlay() {
               ) : null}
 
               <Pressable
-                onPress={() => setLangOpen((prev) => !prev)}
+                onPress={() => {
+                  setModelOpen(false);
+                  setLangOpen((prev) => !prev);
+                }}
                 accessibilityRole="button"
                 accessibilityLabel={`Voice language ${currentLangOption?.label ?? currentLangShort}`}
                 style={({ pressed }) => [
@@ -450,6 +510,25 @@ export function VoiceAgentOverlay() {
                 <Globe size={12.5} color="rgba(232, 245, 238, 0.84)" strokeWidth={2.1} />
                 <Text style={styles.langPillText} numberOfLines={1}>
                   {currentLangShort}
+                </Text>
+                <ChevronDown size={12.5} color="rgba(232, 245, 238, 0.64)" strokeWidth={2.3} />
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  setLangOpen(false);
+                  setModelOpen((prev) => !prev);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`Voice AI model ${currentModelOption?.label ?? currentModelShort}`}
+                style={({ pressed }) => [
+                  styles.langPill,
+                  modelOpen && styles.langPillActive,
+                  pressed && styles.pressed,
+                ]}>
+                <Cpu size={12.5} color="rgba(232, 245, 238, 0.84)" strokeWidth={2.1} />
+                <Text style={styles.langPillText} numberOfLines={1}>
+                  {currentModelShort}
                 </Text>
                 <ChevronDown size={12.5} color="rgba(232, 245, 238, 0.64)" strokeWidth={2.3} />
               </Pressable>
@@ -510,6 +589,60 @@ export function VoiceAgentOverlay() {
                         numberOfLines={1}>
                         {opt.label}
                       </Text>
+                      {selected ? (
+                        <Check size={14} color={Theme.colors.growthBright} strokeWidth={2.6} />
+                      ) : null}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          ) : null}
+
+          {/* Inline Dark Model Selector Popover */}
+          {modelOpen ? (
+            <View style={[styles.langPopover, styles.modelPopover]}>
+              <View style={styles.langPopoverHeader}>
+                <Text style={styles.langPopoverTitle}>Sarvam Token Factory Model</Text>
+                <Pressable
+                  onPress={() => setModelOpen(false)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close model picker"
+                  style={styles.langCloseHit}>
+                  <X size={15} color="rgba(232, 245, 238, 0.64)" strokeWidth={2.3} />
+                </Pressable>
+              </View>
+              <ScrollView
+                style={styles.modelScroll}
+                contentContainerStyle={styles.langGrid}
+                showsVerticalScrollIndicator={false}>
+                {availableModels.map((opt) => {
+                  const selected = opt.id === voiceModel;
+                  const catLabel = MODEL_CATEGORY_LABELS[opt.category] ?? opt.category;
+                  return (
+                    <Pressable
+                      key={opt.id}
+                      onPress={() => handleSelectModel(opt.id)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Select ${opt.label} by ${opt.provider}`}
+                      style={({ pressed }) => [
+                        styles.langOption,
+                        selected && styles.langOptionSelected,
+                        pressed && styles.pressed,
+                      ]}>
+                      <View style={styles.modelOptionCopy}>
+                        <Text
+                          style={[
+                            styles.langOptionLabel,
+                            selected && styles.langOptionLabelSelected,
+                          ]}
+                          numberOfLines={1}>
+                          {opt.label}
+                        </Text>
+                        <Text style={styles.modelOptionMeta} numberOfLines={1}>
+                          {opt.provider} · {catLabel} · {formatContextWindow(opt.contextWindow)}
+                        </Text>
+                      </View>
                       {selected ? (
                         <Check size={14} color={Theme.colors.growthBright} strokeWidth={2.6} />
                       ) : null}
@@ -881,6 +1014,22 @@ const styles = StyleSheet.create({
   langOptionLabelSelected: {
     fontFamily: Theme.font.bold,
     color: Theme.colors.growthBright,
+  },
+  modelPopover: {
+    maxHeight: 360,
+  },
+  modelScroll: {
+    maxHeight: 296,
+  },
+  modelOptionCopy: {
+    flex: 1,
+    gap: 1.5,
+    paddingRight: 8,
+  },
+  modelOptionMeta: {
+    fontFamily: Theme.font.regular,
+    fontSize: 11,
+    color: 'rgba(220, 247, 235, 0.56)',
   },
   /* Center Stage */
   centerStage: {

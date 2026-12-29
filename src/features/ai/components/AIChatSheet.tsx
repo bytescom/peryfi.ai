@@ -1,3 +1,4 @@
+import { useAuthStore } from '@/stores/authStore';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -79,6 +80,19 @@ const CLOSE_DURATION = 220;
  *   `Google Calendar`, `Google Drive`, `SMS & UPI`, etc.).
  */
 export function AIChatSheet() {
+  const aiOwner = useAuthStore(state => state.user?.id ?? 'guest');
+  useEffect(() => useAuthStore.subscribe((next, prev) => {
+    if (next.user?.id === prev.user?.id) return;
+    const voice = useVoiceAgentStore.getState();
+    if (voice.liveOpen) voice.exitLiveSession();
+    voice.finishExit();
+    voice.closeChatSheet();
+    useAiChatStore.setState(useAiChatStore.getInitialState(), true);
+  }), []);
+  return <AccountChatSheet key={aiOwner} />;
+}
+
+function AccountChatSheet() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const motion = useMotionAllowed();
@@ -377,11 +391,13 @@ export function AIChatSheet() {
     setIsBusy(true);
 
     try {
+      const owner = useAuthStore.getState().user?.id;
       const result = await planAgentTurn(text, {
         mode,
         history: messages,
       });
 
+      if (owner !== useAuthStore.getState().user?.id) return;
       appendExchange(text, result.replyText, {
         card: result.card,
         followUps: result.followUps,
@@ -406,7 +422,9 @@ export function AIChatSheet() {
     if (!proposal || isConfirming) return;
     setIsConfirming(true);
     const activeProposal = proposal;
+    const owner = useAuthStore.getState().user?.id;
     const outcome = await executeMoneyProposal(activeProposal);
+    if (owner !== useAuthStore.getState().user?.id) return;
     setIsConfirming(false);
     setProposal(null);
     appendExchange(`Confirm ${activeProposal.title}`, outcome.spokenResult);
@@ -722,7 +740,6 @@ export function AIChatSheet() {
         visible={toolsSheetOpen}
         onClose={() => setToolsSheetOpen(false)}
         onOpenRoute={handleOpenRoute}
-        onRunPrompt={(prompt) => void handleSend(prompt)}
       />
     </View>
   );

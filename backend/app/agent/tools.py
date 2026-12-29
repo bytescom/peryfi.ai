@@ -241,10 +241,10 @@ def build_peryfi_tools(finance_context: dict[str, Any] | None = None) -> list[Ba
         return _dumps(
             {
                 "currency": ctx.get("currency", "INR"),
-                "totalBalance": ctx.get("totalBalance", 0),
-                "monthlyIncome": ctx.get("monthlyIncome", 0),
-                "monthlyExpense": ctx.get("monthlyExpense", 0),
-                "safeToSpend": ctx.get("safeToSpend", 0),
+                "totalBalance": ctx.get("totalBalance"),
+                "monthlyIncome": ctx.get("monthlyIncome"),
+                "monthlyExpense": ctx.get("monthlyExpense"),
+                "safeToSpend": ctx.get("safeToSpend"),
                 "accounts": ctx.get("accounts") or [],
             }
         )
@@ -273,7 +273,7 @@ def build_peryfi_tools(finance_context: dict[str, Any] | None = None) -> list[Ba
         return _dumps(
             {
                 "currency": ctx.get("currency", "INR"),
-                "monthlyExpense": ctx.get("monthlyExpense", 0),
+                "monthlyExpense": ctx.get("monthlyExpense"),
                 "categoryFilter": category,
                 "recentExpenseByCategory": by_cat,
                 "budgetCategorySpend": [

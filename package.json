@@ -6,7 +6,6 @@
     "@expo-google-fonts/manrope": "^0.4.2",
     "@expo/metro-runtime": "~58.0.17",
     "@react-native-community/netinfo": "12.0.1",
-    "@sentry/react-native": "~8.28.0",
     "@shopify/flash-list": "2.3.2",
     "@supabase/supabase-js": "^2.117.2",
     "babel-plugin-react-compiler": "^1.0.0",
@@ -111,7 +110,6 @@
     ]
   },
   "allowScripts": {
-    "@sentry/cli": true,
     "core-js": false,
     "unrs-resolver@1.12.2": true
   }

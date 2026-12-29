@@ -112,7 +112,7 @@ export function ThemeSettingsScreen() {
         </View>
         <Text style={styles.previewSampleHeading}>Your money, your clarity</Text>
         <Text style={styles.previewSampleBody}>
-          Financial tracking made effortless with offline-first reliability and integer ledger precision.
+          Financial tracking made effortless with a local ledger and cloud sync.
         </Text>
       </View>
     </SettingsPage>

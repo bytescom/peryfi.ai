@@ -111,21 +111,6 @@ jest.mock('@react-native-community/netinfo', () =>
   require('@react-native-community/netinfo/jest/netinfo-mock')
 );
 
-jest.mock('@sentry/react-native', () => ({
-  init: jest.fn(),
-  wrap: jest.fn((component) => component),
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
-  setUser: jest.fn(),
-  setTag: jest.fn(),
-  setExtra: jest.fn(),
-  addBreadcrumb: jest.fn(),
-  reactNavigationIntegration: jest.fn(() => ({
-    name: 'ReactNavigation',
-    registerNavigationContainer: jest.fn(),
-  })),
-}));
-
 jest.mock('lucide-react-native', () => {
   const React = require('react');
   const { View } = require('react-native');

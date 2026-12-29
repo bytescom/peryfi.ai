@@ -11,8 +11,7 @@
         "buildType": "apk"
       },
       "env": {
-        "NPM_CONFIG_LEGACY_PEER_DEPS": "true",
-        "SENTRY_DISABLE_AUTO_UPLOAD": "true"
+        "NPM_CONFIG_LEGACY_PEER_DEPS": "true"
       }
     },
     "preview": {
@@ -21,15 +20,13 @@
         "buildType": "apk"
       },
       "env": {
-        "NPM_CONFIG_LEGACY_PEER_DEPS": "true",
-        "SENTRY_DISABLE_AUTO_UPLOAD": "true"
+        "NPM_CONFIG_LEGACY_PEER_DEPS": "true"
       }
     },
     "production": {
       "distribution": "store",
       "env": {
-        "NPM_CONFIG_LEGACY_PEER_DEPS": "true",
-        "SENTRY_DISABLE_AUTO_UPLOAD": "true"
+        "NPM_CONFIG_LEGACY_PEER_DEPS": "true"
       }
     }
   }

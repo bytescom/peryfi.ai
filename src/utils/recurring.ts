@@ -11,12 +11,17 @@ export function dayKey(iso: string) {
   return localDateISO(d).slice(0, 10);
 }
 
-export function advanceDue(iso: string, interval: RecurringInterval): string {
+export function advanceDue(iso: string, interval: RecurringInterval, anchorDay?: number): string {
   const key = dayKey(iso);
   const [year, month, day] = key.split('-').map(Number);
   const date = new Date(year, (month || 1) - 1, day || 1, 12, 0, 0);
   if (interval === 'weekly') date.setDate(date.getDate() + 7);
-  else if (interval === 'yearly') date.setFullYear(date.getFullYear() + 1);
-  else date.setMonth(date.getMonth() + 1);
+  else {
+    const targetMonth = date.getMonth() + (interval === 'yearly' ? 12 : 1);
+    date.setDate(1);
+    date.setMonth(targetMonth);
+    const last = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+    date.setDate(Math.min(anchorDay ?? day, last));
+  }
   return localDateISO(date).slice(0, 10);
 }

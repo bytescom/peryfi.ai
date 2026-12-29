@@ -124,7 +124,7 @@ const TOPICS: GuideTopic[] = [
   {
     id: 'offline-sync',
     category: 'Security & Data',
-    title: 'Offline-first & Cloud Sync',
+    title: 'Local Storage & Cloud Sync',
     shortSummary: 'Zero latency local SQLite with optional cloud backup.',
     body: 'peryfi.ai is 100% functional without an internet connection or an account. All transactions, accounts, and categories are stored immediately on your device in local SQLite. When you link Google Cloud Sync via Supabase, changes sync bidirectional and encrypted whenever network is available.',
     tip: 'Your data is strictly private. peryfi.ai has zero ads, zero trackers, and never sells financial data.',

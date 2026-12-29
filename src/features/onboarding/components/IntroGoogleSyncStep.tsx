@@ -155,7 +155,7 @@ export function IntroGoogleSyncStep({
           <View style={styles.featureList}>
             <View style={styles.featureRow}>
               <Smartphone size={15} color={Theme.colors.primary} strokeWidth={2.1} />
-              <Text style={styles.featureText}>Offline-first on your device</Text>
+              <Text style={styles.featureText}>Local ledger with cloud sync</Text>
             </View>
             <View style={styles.featureRow}>
               <Cloud size={15} color={Theme.colors.primary} strokeWidth={2.1} />
