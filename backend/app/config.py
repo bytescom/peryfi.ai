@@ -25,9 +25,15 @@ class Settings(BaseSettings):
 
     # Sarvam AI
     sarvam_api_key: str = ""
+    sarvam_base_url: str = "https://api.sarvam.ai"
+    sarvam_ws_base_url: str = "wss://api.sarvam.ai"
     sarvam_stt_model: str = "saaras:v4"
+    sarvam_stt_stream_type: str = "fast"
+    sarvam_stt_mode: str = "transcribe"
     sarvam_tts_model: str = "bulbul:v4-flash"
+    sarvam_tts_speaker: str = "shubh_enhi_ads"
     sarvam_llm_model: str = "sarvam-105b"
+    sarvam_live_llm_model: str = "sarvam-105b-conversations"
 
     @property
     def cors_origins(self) -> list[str]:

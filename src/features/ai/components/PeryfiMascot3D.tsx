@@ -304,11 +304,11 @@ export function PeryfiMascot3D({
         style={[
           styles.floorShadow,
           {
-            width: size * 0.66,
-            height: size * 0.14,
-            borderRadius: size * 0.1,
+            width: size * 0.52,
+            height: size * 0.09,
+            borderRadius: size * 0.08,
             bottom: size * 0.08,
-            backgroundColor: withAlpha(Theme.colors.primaryDeep, 0.16),
+            backgroundColor: withAlpha(Theme.colors.primary, 0.1),
           },
           floorShadowStyle,
         ]}

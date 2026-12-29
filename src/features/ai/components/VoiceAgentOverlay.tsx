@@ -4,16 +4,21 @@ import {
   PanResponder,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  type TextInputInstance,
   View,
   type LayoutChangeEvent,
 } from 'react-native';
 import Animated, {
+  cancelAnimation,
+  Easing,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
+  withRepeat,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
@@ -21,54 +26,100 @@ import { useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useShallow } from 'zustand/react/shallow';
 import {
+  AlertCircle,
   ArrowUp,
+  Captions,
+  CaptionsOff,
   Check,
+  ChevronDown,
   Globe,
   Keyboard,
   Mic,
+  MicOff,
   Pause,
+  Play,
+  RotateCcw,
   X,
 } from 'lucide-react-native';
-import { GlassSurface } from '@/components/glass/GlassSurface';
-import { BAR_HEIGHT } from '@/components/TabBar';
 import { useMotionAllowed } from '@/components/motion/useMotionAllowed';
 import { Theme, withAlpha } from '@/constants/theme';
-import {
-  getLanguageOption,
-  SUPPORTED_VOICE_LANGUAGES,
-} from '@/features/ai/agent/agentEngine';
+import { SUPPORTED_VOICE_LANGUAGES } from '@/features/ai/agent/agentEngine';
+import { LiveActionCards } from '@/features/ai/components/LiveActionCards';
 import { LiveVoiceWave } from '@/features/ai/components/LiveVoiceWave';
-import { PeryfiMascot3D } from '@/features/ai/components/PeryfiMascot3D';
+import { WordBlurCaption } from '@/features/ai/components/WordBlurCaption';
 import {
   registerAgentNavigator,
   registerVoiceLevelHandler,
   useVoiceAgentStore,
 } from '@/stores/voiceAgentStore';
 
-function stateBadgeLabel(phase: string): string {
-  switch (phase) {
-    case 'listening':
-      return 'Listening';
-    case 'thinking':
-      return 'Thinking';
-    case 'speaking':
-      return 'Speaking';
-    case 'confirming':
-      return 'Confirm action';
-    case 'entering':
-      return 'Starting...';
-    default:
-      return 'Live';
-  }
+function StatusDot({
+  phase,
+  isMuted,
+  isPaused,
+}: {
+  phase: string;
+  isMuted: boolean;
+  isPaused: boolean;
+}) {
+  const motion = useMotionAllowed();
+  const pulse = useSharedValue(1);
+  const dimmed = isMuted || isPaused;
+
+  useEffect(() => {
+    if (!motion || dimmed) {
+      cancelAnimation(pulse);
+      pulse.set(1);
+      return;
+    }
+    pulse.set(
+      withRepeat(
+        withTiming(1.45, { duration: 1100, easing: Easing.inOut(Easing.ease) }),
+        -1,
+        true
+      )
+    );
+    return () => cancelAnimation(pulse);
+  }, [motion, dimmed, pulse]);
+
+  const dotColor = dimmed
+    ? 'rgba(255, 255, 255, 0.36)'
+    : phase === 'confirming'
+      ? '#FCD34D'
+      : phase === 'thinking'
+        ? '#5EEAD4'
+        : Theme.colors.growthBright;
+
+  const ringStyle = useAnimatedStyle(() => ({
+    opacity: dimmed ? 0 : Math.max(0, 1.45 - pulse.get()),
+    transform: [{ scale: pulse.get() }],
+  }));
+
+  return (
+    <View style={styles.statusDotWrap}>
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.statusDotRing,
+          { backgroundColor: dotColor },
+          ringStyle,
+        ]}
+      />
+      <View style={[styles.statusDotCore, { backgroundColor: dotColor }]} />
+    </View>
+  );
 }
 
 /**
- * Global floating live voice overlay mounted above the navigation Stack so the
- * 3D mascot stays alive while opening Goals, Loans, Subscriptions, etc.
- *
- * - Single gesture exit: tap the 3D mascot or swipe down on the dock.
- * - Tap the gradient waveform to interrupt speech at any time.
- * - Safe money actions display a confirmation glass card before executing.
+ * Full-screen Google Gemini Live-inspired voice talk portal for peryfi.ai:
+ * - Deep obsidian canvas with bottom-rising Emerald Horizon aurora & 7-bar reactive wave.
+ * - Minimal top bar: live status pill, optional "Sarvam Live" badge, dynamic language
+ *   selector popover (`SUPPORTED_VOICE_LANGUAGES`), and captions toggle (CC).
+ * - Airy center stage with calm state subtitle & stacked dark frosted-matte action cards.
+ * - Lower-third tappable captions (hidden when `!captionsVisible`).
+ * - Optional inline quick-type bar toggled via the Keyboard dock button.
+ * - 4-button bottom control dock: Pause/Resume, Mute/Unmute, Type, End Live.
+ * - Note: Uses pure translucent dark matte Views — never `GlassSurface`.
  */
 export function VoiceAgentOverlay() {
   const router = useRouter();
@@ -81,15 +132,22 @@ export function VoiceAgentOverlay() {
     language,
     userCaption,
     assistantCaption,
-    statusNote,
+    actionItems,
     pendingProposal,
     isExecuting,
     micError,
+    isMuted,
+    isPaused,
+    captionsVisible,
+    backendMode,
     interrupt,
     submitUtterance,
     confirmPendingAction,
     cancelPendingAction,
     setLanguage,
+    toggleMute,
+    togglePause,
+    toggleCaptions,
     exitLiveSession,
     finishExit,
   } = useVoiceAgentStore(
@@ -99,41 +157,38 @@ export function VoiceAgentOverlay() {
       language: s.language,
       userCaption: s.userCaption,
       assistantCaption: s.assistantCaption,
-      statusNote: s.statusNote,
+      actionItems: s.actionItems,
       pendingProposal: s.pendingProposal,
       isExecuting: s.isExecuting,
       micError: s.micError,
+      isMuted: s.isMuted,
+      isPaused: s.isPaused,
+      captionsVisible: s.captionsVisible,
+      backendMode: s.backendMode,
       interrupt: s.interrupt,
       submitUtterance: s.submitUtterance,
       confirmPendingAction: s.confirmPendingAction,
       cancelPendingAction: s.cancelPendingAction,
       setLanguage: s.setLanguage,
+      toggleMute: s.toggleMute,
+      togglePause: s.togglePause,
+      toggleCaptions: s.toggleCaptions,
       exitLiveSession: s.exitLiveSession,
       finishExit: s.finishExit,
     }))
   );
 
-  const [showKeyboard, setShowKeyboard] = useState(false);
-  const [typedDraft, setTypedDraft] = useState('');
-  const [showLangPicker, setShowLangPicker] = useState(false);
-  const [wasLiveOpen, setWasLiveOpen] = useState(liveOpen);
-  if (liveOpen !== wasLiveOpen) {
-    setWasLiveOpen(liveOpen);
-    if (liveOpen) {
-      setShowKeyboard(false);
-      setShowLangPicker(false);
-      setTypedDraft('');
-    }
-  }
-  const [layout, setLayout] = useState({ width: 390, height: 800 });
+  const [layout, setLayout] = useState({ width: 390, height: 844 });
+  const [langOpen, setLangOpen] = useState(false);
+  const [typeBarOpen, setTypeBarOpen] = useState(false);
+  const [draft, setDraft] = useState('');
+  const inputRef = useRef<TextInputInstance>(null);
 
   const voiceLevel = useSharedValue(0);
-  const flyX = useSharedValue(0);
-  const flyY = useSharedValue(0);
-  const flyScale = useSharedValue(0.2);
-  const flyRotateY = useSharedValue(-38);
-  const dockY = useSharedValue(48);
-  const dockScale = useSharedValue(0.92);
+  const portalOpacity = useSharedValue(0);
+  const portalScale = useSharedValue(0.95);
+  const portalY = useSharedValue(34);
+  const portalRadius = useSharedValue(34);
   const dragY = useSharedValue(0);
 
   const navigateRoute = useCallback(
@@ -154,50 +209,61 @@ export function VoiceAgentOverlay() {
     };
   }, [voiceLevel, navigateRoute]);
 
-  const bottom = Math.max(insets.bottom, 12) + 4;
-  // Approximate launch/return vector from floating mascot center down to the round AI tab button.
-  const clusterWidth = Math.min(360, Math.max(288, layout.width * 0.8));
-  const buttonCenterX = layout.width / 2 + clusterWidth / 2 - BAR_HEIGHT / 2;
-  const mascotRestX = layout.width / 2;
-  const mascotRestY = layout.height - (bottom + BAR_HEIGHT + 16 + 150 + 56);
-  const buttonCenterY = layout.height - (bottom + BAR_HEIGHT / 2);
-  const launchDx = buttonCenterX - mascotRestX;
-  const launchDy = buttonCenterY - mascotRestY;
-
-  const latestRef = useRef({ finishExit, exitLiveSession, motion, launchDx, launchDy });
-  latestRef.current = { finishExit, exitLiveSession, motion, launchDx, launchDy };
-
-  // Fly-out entrance animation
+  const latestRef = useRef({ finishExit, exitLiveSession });
   useEffect(() => {
-    if (!liveOpen) return;
-    if (phase === 'entering') {
-      dragY.set(0);
-      if (motion) {
-        flyX.set(launchDx);
-        flyY.set(launchDy);
-        flyScale.set(0.22);
-        flyRotateY.set(-38);
-        dockY.set(56);
-        dockScale.set(0.9);
+    latestRef.current = { finishExit, exitLiveSession };
+  }, [finishExit, exitLiveSession]);
 
-        flyX.set(withSpring(0, { damping: 14, stiffness: 150 }));
-        flyY.set(withSpring(0, { damping: 13, stiffness: 145 }));
-        flyScale.set(withSpring(1, { damping: 12, stiffness: 150 }));
-        flyRotateY.set(withSpring(0, { damping: 14, stiffness: 130 }));
-        dockY.set(withSpring(0, Theme.motion.spring.soft));
-        dockScale.set(withSpring(1, Theme.motion.spring.soft));
-      } else {
-        flyX.set(0);
-        flyY.set(0);
-        flyScale.set(1);
-        flyRotateY.set(0);
-        dockY.set(0);
-        dockScale.set(1);
-      }
+  // Reset transient overlay controls when session closes via render-time check
+  const [wasOpen, setWasOpen] = useState(liveOpen);
+  if (wasOpen !== liveOpen) {
+    setWasOpen(liveOpen);
+    if (!liveOpen) {
+      setLangOpen(false);
+      setTypeBarOpen(false);
+      setDraft('');
     }
-  }, [liveOpen, phase, motion, launchDx, launchDy, flyX, flyY, flyScale, flyRotateY, dockY, dockScale, dragY]);
+  }
 
-  // Fly-back exit animation into the round AI button
+  // Focus text input smoothly when quick-type bar opens
+  useEffect(() => {
+    if (!typeBarOpen) return;
+    const t = setTimeout(() => inputRef.current?.focus(), 60);
+    return () => clearTimeout(t);
+  }, [typeBarOpen]);
+
+  // Smooth portal bloom-in entrance
+  useEffect(() => {
+    if (!liveOpen || phase !== 'entering') return;
+    dragY.set(0);
+
+    if (!motion) {
+      portalOpacity.set(1);
+      portalScale.set(1);
+      portalY.set(0);
+      portalRadius.set(0);
+      return;
+    }
+
+    portalOpacity.set(0);
+    portalScale.set(0.95);
+    portalY.set(34);
+    portalRadius.set(34);
+
+    const rafId = requestAnimationFrame(() => {
+      portalOpacity.set(
+        withTiming(1, { duration: 280, easing: Easing.out(Easing.cubic) })
+      );
+      portalScale.set(withSpring(1, { damping: 20, stiffness: 175, mass: 0.9 }));
+      portalY.set(withSpring(0, { damping: 20, stiffness: 175, mass: 0.9 }));
+      portalRadius.set(
+        withTiming(0, { duration: 320, easing: Easing.out(Easing.cubic) })
+      );
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [liveOpen, phase, motion, portalOpacity, portalScale, portalY, portalRadius, dragY]);
+
+  // Smooth contract-out exit
   useEffect(() => {
     if (!liveOpen || phase !== 'exiting') return;
     const finish = () => {
@@ -208,30 +274,29 @@ export function VoiceAgentOverlay() {
       return;
     }
 
-    dockY.set(withTiming(56, { duration: 190 }));
-    dockScale.set(withTiming(0.88, { duration: 190 }));
-    flyX.set(withTiming(launchDx, { duration: 280 }));
-    flyRotateY.set(withTiming(36, { duration: 280 }));
-    flyScale.set(withTiming(0.18, { duration: 280 }));
-    flyY.set(
-      withTiming(launchDy, { duration: 280 }, (finished) => {
+    portalScale.set(withTiming(0.95, { duration: 220, easing: Easing.in(Easing.cubic) }));
+    portalY.set(withTiming(30, { duration: 220, easing: Easing.in(Easing.cubic) }));
+    portalRadius.set(withTiming(30, { duration: 220, easing: Easing.in(Easing.cubic) }));
+    portalOpacity.set(
+      withTiming(0, { duration: 240, easing: Easing.in(Easing.cubic) }, (finished) => {
         'worklet';
         if (finished) runOnJS(finish)();
       })
     );
-  }, [liveOpen, phase, motion, launchDx, launchDy, flyX, flyY, flyScale, flyRotateY, dockY, dockScale]);
+  }, [liveOpen, phase, motion, portalOpacity, portalScale, portalY, portalRadius]);
 
+  // Swipe down to exit
   const panResponder = useRef<ReturnType<typeof PanResponder.create> | null>(null);
   if (!panResponder.current) {
     panResponder.current = PanResponder.create({
       onStartShouldSetPanResponder: () => false,
       onMoveShouldSetPanResponder: (_, g) =>
-        g.dy > 8 && Math.abs(g.dy) > Math.abs(g.dx) * 1.4,
+        g.dy > 12 && Math.abs(g.dy) > Math.abs(g.dx) * 1.5,
       onPanResponderMove: (_, g) => {
         dragY.set(Math.max(0, g.dy));
       },
       onPanResponderRelease: (_, g) => {
-        if (g.dy > 62 || g.vy > 0.52) {
+        if (g.dy > 92 || g.vy > 0.6) {
           latestRef.current.exitLiveSession();
         } else {
           dragY.set(withSpring(0, Theme.motion.spring.soft));
@@ -243,20 +308,12 @@ export function VoiceAgentOverlay() {
     });
   }
 
-  const mascotFlyStyle = useAnimatedStyle(() => ({
+  const portalStyle = useAnimatedStyle(() => ({
+    opacity: portalOpacity.get(),
+    borderRadius: portalRadius.get(),
     transform: [
-      { perspective: 750 },
-      { translateX: flyX.get() },
-      { translateY: flyY.get() + dragY.get() * 0.45 },
-      { rotateY: `${flyRotateY.get()}deg` },
-      { scale: flyScale.get() },
-    ],
-  }));
-
-  const dockStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateY: dockY.get() + dragY.get() },
-      { scale: dockScale.get() },
+      { translateY: portalY.get() + dragY.get() * 0.6 },
+      { scale: portalScale.get() },
     ],
   }));
 
@@ -267,649 +324,747 @@ export function VoiceAgentOverlay() {
     }
   };
 
-  const handleTypedSubmit = () => {
-    const text = typedDraft.trim();
-    if (!text) return;
-    setTypedDraft('');
-    setShowKeyboard(false);
-    void submitUtterance(text, navigateRoute);
+  const handleOpenRoute = (route: string) => {
+    navigateRoute(route);
+    exitLiveSession();
   };
 
-  const cycleLanguage = () => {
-    setShowLangPicker((prev) => !prev);
+  const handleSelectLanguage = (code: string) => {
+    setLanguage(code);
+    setLangOpen(false);
   };
 
-  const langOption = getLanguageOption(language);
-  const waveWidth = Math.min(280, Math.max(200, layout.width - 78));
+  const handleSendDraft = () => {
+    const trimmed = draft.trim();
+    if (!trimmed) return;
+    setDraft('');
+    void submitUtterance(trimmed, navigateRoute);
+  };
+
+  const handleOpenTypeInstead = () => {
+    setTypeBarOpen(true);
+    setLangOpen(false);
+  };
+
+  const handleStageTap = () => {
+    if (langOpen) {
+      setLangOpen(false);
+      return;
+    }
+    if (!isPaused && (phase === 'speaking' || phase === 'thinking')) {
+      interrupt();
+    }
+  };
+
+  const currentLangOption =
+    SUPPORTED_VOICE_LANGUAGES.find((l) => l.code === language) ??
+    SUPPORTED_VOICE_LANGUAGES[0];
+  const currentLangShort =
+    currentLangOption?.shortLabel ||
+    (language === 'auto' ? 'Auto' : language.toUpperCase());
+
+  const captionMode: 'listening' | 'speaking' =
+    phase === 'speaking' || phase === 'confirming' ? 'speaking' : 'listening';
+  const captionText =
+    captionMode === 'speaking' ? assistantCaption : userCaption;
+
+  let stateSubtitle = 'Listening...';
+  if (isPaused) {
+    stateSubtitle = 'Paused';
+  } else if (isMuted) {
+    stateSubtitle = 'Mic muted';
+  } else if (backendMode === 'connecting' && (phase === 'entering' || phase === 'idle')) {
+    stateSubtitle = 'Connecting...';
+  } else if (phase === 'thinking') {
+    stateSubtitle = 'Thinking...';
+  } else if (phase === 'confirming') {
+    stateSubtitle = "Say 'Confirm' or 'Cancel'";
+  } else if (phase === 'speaking') {
+    stateSubtitle = 'Tap anywhere or speak to interrupt';
+  } else {
+    stateSubtitle = 'Listening...';
+  }
+
+  const showCenterSubtitle =
+    isPaused ||
+    isMuted ||
+    phase === 'thinking' ||
+    phase === 'confirming' ||
+    phase === 'speaking' ||
+    !captionText.trim() ||
+    !captionsVisible;
 
   if (!liveOpen) return null;
 
   return (
-    <View
+    <Animated.View
       onLayout={handleLayout}
-      pointerEvents="box-none"
-      style={styles.root}>
+      style={[styles.portal, portalStyle]}>
+      {/* Emerald Horizon Background + Reactive Waveform Bars */}
+      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+        <LiveVoiceWave
+          state={phase}
+          voiceLevel={voiceLevel}
+          width={layout.width}
+          height={layout.height}
+          isMuted={isMuted}
+          isPaused={isPaused}
+        />
+      </View>
+
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        pointerEvents="box-none"
-        style={styles.flexEnd}>
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View
-          pointerEvents="box-none"
-          style={[styles.stage, { paddingBottom: bottom + BAR_HEIGHT + 16 }]}>
-          {/* 1. Confirmation Glass Card (shown before any money-mutating action executes) */}
-          {pendingProposal ? (
-            <Animated.View style={[styles.confirmWrap, dockStyle]}>
-              <GlassSurface
-                tone="light"
-                depth="thick"
-                radius={22}
-                elevated
-                style={styles.confirmGlass}>
-                <View style={styles.zLayer}>
-                  <View style={styles.confirmHeader}>
-                    <Text style={styles.confirmEyebrow}>Confirm Action</Text>
-                    <Text style={styles.confirmTitle}>{pendingProposal.title}</Text>
-                    <Text style={styles.confirmSummary}>{pendingProposal.summary}</Text>
-                  </View>
-
-                  <View style={styles.detailGrid}>
-                    {pendingProposal.details.map((d) => (
-                      <View key={d.label} style={styles.detailChip}>
-                        <Text style={styles.detailLabel}>{d.label}</Text>
-                        <Text style={styles.detailValue}>{d.value}</Text>
-                      </View>
-                    ))}
-                  </View>
-
-                  <View style={styles.confirmActions}>
-                    <Pressable
-                      onPress={() => void cancelPendingAction()}
-                      disabled={isExecuting}
-                      accessibilityRole="button"
-                      accessibilityLabel="Cancel action"
-                      style={({ pressed }) => [
-                        styles.cancelBtn,
-                        pressed && styles.pressed,
-                      ]}>
-                      <X size={15} color={Theme.colors.textSlate} strokeWidth={2.4} />
-                      <Text style={styles.cancelBtnText}>Cancel</Text>
-                    </Pressable>
-
-                    <Pressable
-                      onPress={() => void confirmPendingAction(navigateRoute)}
-                      disabled={isExecuting}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Confirm ${pendingProposal.title}`}
-                      style={({ pressed }) => [
-                        styles.confirmBtn,
-                        pendingProposal.destructive && styles.confirmBtnDanger,
-                        pressed && styles.pressed,
-                      ]}>
-                      <Check size={15} color={Theme.colors.white} strokeWidth={2.6} />
-                      <Text style={styles.confirmBtnText}>
-                        {isExecuting ? 'Saving...' : 'Confirm'}
-                      </Text>
-                    </Pressable>
-                  </View>
-                </View>
-              </GlassSurface>
-            </Animated.View>
-          ) : null}
-
-          {/* 2. Floating 3D Animated Cat Mascot (tap to exit) */}
-          <Animated.View style={[styles.mascotAnchor, mascotFlyStyle]}>
-            <Pressable
-              onPress={exitLiveSession}
-              accessibilityRole="button"
-              accessibilityLabel="Exit live voice assistant"
-              hitSlop={10}
-              style={styles.mascotPress}>
-              <PeryfiMascot3D size={92} state={phase} voiceLevel={voiceLevel} animated />
-            </Pressable>
-
-            <View style={styles.statusRow} pointerEvents="none">
-              <View style={styles.statusPill}>
-                <View
-                  style={[
-                    styles.statusDot,
-                    phase === 'listening' && { backgroundColor: Theme.colors.growthBright },
-                    phase === 'thinking' && { backgroundColor: '#0D9488' },
-                    phase === 'speaking' && { backgroundColor: Theme.colors.primary },
-                    phase === 'confirming' && { backgroundColor: Theme.colors.amber },
-                  ]}
-                />
-                <Text style={styles.statusText}>{stateBadgeLabel(phase)}</Text>
+          {...(langOpen ? {} : panResponder.current?.panHandlers ?? {})}
+          style={[
+            styles.content,
+            {
+              paddingTop: Math.max(insets.top, 14) + 8,
+              paddingBottom: Math.max(insets.bottom, 16) + 10,
+            },
+          ]}>
+          {/* Minimal Top Bar */}
+          <View style={styles.topBar}>
+            <View style={styles.topBarLeft}>
+              <View style={styles.brandPill}>
+                <StatusDot phase={phase} isMuted={isMuted} isPaused={isPaused} />
+                <Text style={styles.brandPillText}>peryfi.ai Live</Text>
               </View>
-              {statusNote ? (
-                <View style={styles.narrationPill}>
-                  <Text style={styles.narrationText} numberOfLines={1}>
-                    {statusNote}
-                  </Text>
+
+              {backendMode === 'sarvam_live' ? (
+                <View style={styles.sarvamBadge}>
+                  <Text style={styles.sarvamBadgeText}>Sarvam Live</Text>
                 </View>
               ) : null}
-            </View>
-          </Animated.View>
 
-          {/* 3. Language Picker Popover */}
-          {showLangPicker ? (
-            <Animated.View style={[styles.langPopoverWrap, dockStyle]}>
-              <GlassSurface tone="light" radius={18} elevated style={styles.langPopover}>
-                <View style={[styles.zLayer, styles.langGrid]}>
-                  {SUPPORTED_VOICE_LANGUAGES.map((opt) => {
-                    const selected = opt.code === language;
-                    return (
-                      <Pressable
-                        key={opt.code}
-                        onPress={() => {
-                          setLanguage(opt.code);
-                          setShowLangPicker(false);
-                        }}
+              <Pressable
+                onPress={() => setLangOpen((prev) => !prev)}
+                accessibilityRole="button"
+                accessibilityLabel={`Voice language ${currentLangOption?.label ?? currentLangShort}`}
+                style={({ pressed }) => [
+                  styles.langPill,
+                  langOpen && styles.langPillActive,
+                  pressed && styles.pressed,
+                ]}>
+                <Globe size={12.5} color="rgba(232, 245, 238, 0.84)" strokeWidth={2.1} />
+                <Text style={styles.langPillText} numberOfLines={1}>
+                  {currentLangShort}
+                </Text>
+                <ChevronDown size={12.5} color="rgba(232, 245, 238, 0.64)" strokeWidth={2.3} />
+              </Pressable>
+            </View>
+
+            <Pressable
+              onPress={toggleCaptions}
+              accessibilityRole="button"
+              accessibilityLabel={captionsVisible ? 'Hide captions' : 'Show captions'}
+              style={({ pressed }) => [
+                styles.ccButton,
+                captionsVisible && styles.ccButtonActive,
+                pressed && styles.pressed,
+              ]}>
+              {captionsVisible ? (
+                <Captions size={18} color={Theme.colors.growthBright} strokeWidth={2.1} />
+              ) : (
+                <CaptionsOff size={18} color="rgba(232, 245, 238, 0.62)" strokeWidth={2.1} />
+              )}
+            </Pressable>
+          </View>
+
+          {/* Inline Dark Language Selector Popover */}
+          {langOpen ? (
+            <View style={styles.langPopover}>
+              <View style={styles.langPopoverHeader}>
+                <Text style={styles.langPopoverTitle}>Spoken language</Text>
+                <Pressable
+                  onPress={() => setLangOpen(false)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close language picker"
+                  style={styles.langCloseHit}>
+                  <X size={15} color="rgba(232, 245, 238, 0.64)" strokeWidth={2.3} />
+                </Pressable>
+              </View>
+              <ScrollView
+                style={styles.langScroll}
+                contentContainerStyle={styles.langGrid}
+                showsVerticalScrollIndicator={false}>
+                {SUPPORTED_VOICE_LANGUAGES.map((opt) => {
+                  const selected = opt.code === language;
+                  return (
+                    <Pressable
+                      key={opt.code}
+                      onPress={() => handleSelectLanguage(opt.code)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Select ${opt.label}`}
+                      style={({ pressed }) => [
+                        styles.langOption,
+                        selected && styles.langOptionSelected,
+                        pressed && styles.pressed,
+                      ]}>
+                      <Text
                         style={[
-                          styles.langChip,
-                          selected && styles.langChipActive,
-                        ]}>
-                        <Text
-                          style={[
-                            styles.langChipText,
-                            selected && styles.langChipTextActive,
-                          ]}>
-                          {opt.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </GlassSurface>
-            </Animated.View>
+                          styles.langOptionLabel,
+                          selected && styles.langOptionLabelSelected,
+                        ]}
+                        numberOfLines={1}>
+                        {opt.label}
+                      </Text>
+                      {selected ? (
+                        <Check size={14} color={Theme.colors.growthBright} strokeWidth={2.6} />
+                      ) : null}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
           ) : null}
 
-          {/* 4. Floating Soft Green Glass Waveform & Live Captions Dock */}
-          <Animated.View
-            {...(panResponder.current?.panHandlers ?? {})}
-            style={[styles.dockWrap, dockStyle]}>
-            <GlassSurface
-              tone="light"
-              depth="thick"
-              radius={28}
-              elevated
-              style={styles.dockGlass}>
-              <View style={styles.zLayer}>
-                <View style={styles.grabberRow}>
-                  <View style={styles.grabber} />
-                </View>
+          {/* Airy Center Stage: Stacked Action Cards + Calm State Subtitle */}
+          <Pressable
+            onPress={handleStageTap}
+            style={styles.centerStage}>
+            {actionItems.length > 0 ? (
+              <ScrollView
+                style={styles.cardsScroll}
+                contentContainerStyle={styles.cardsContent}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}>
+                <LiveActionCards
+                  items={actionItems}
+                  pendingProposal={pendingProposal}
+                  isExecuting={isExecuting}
+                  onConfirmProposal={() => void confirmPendingAction(navigateRoute)}
+                  onCancelProposal={() => void cancelPendingAction()}
+                  onOpenRoute={handleOpenRoute}
+                />
+              </ScrollView>
+            ) : (
+              <View style={styles.stageSpacer} />
+            )}
 
-                {/* Live Captions */}
-                <View style={styles.captionsBox}>
-                  {userCaption ? (
-                    <Text style={styles.userCaption} numberOfLines={2}>
-                      “{userCaption}”
-                    </Text>
-                  ) : null}
-                  <Text style={styles.assistantCaption} numberOfLines={3}>
-                    {assistantCaption || 'Listening for your voice...'}
-                  </Text>
-                  {micError ? (
-                    <Text style={styles.micHint} numberOfLines={2}>
-                      {micError}
-                    </Text>
-                  ) : null}
-                </View>
+            {showCenterSubtitle ? (
+              <Text style={styles.stateSubtitle} numberOfLines={2}>
+                {stateSubtitle}
+              </Text>
+            ) : null}
+          </Pressable>
 
-                {/* Tap-to-Interrupt Gradient Waveform */}
+          {/* Lower-Third Captions, Quick-Type Bar, and 4-Button Control Dock */}
+          <View style={styles.bottomArea}>
+            {captionsVisible ? (
+              <Pressable
+                onPress={interrupt}
+                accessibilityRole="button"
+                accessibilityLabel="Tap caption to interrupt and speak"
+                style={styles.captionPress}>
+                <WordBlurCaption text={captionText} mode={captionMode} />
+              </Pressable>
+            ) : (
+              <View style={styles.captionsHiddenSpacer} />
+            )}
+
+            {/* Inline Quick-Type Bar */}
+            {typeBarOpen ? (
+              <View style={styles.quickTypeBar}>
+                <TextInput
+                  ref={inputRef}
+                  value={draft}
+                  onChangeText={setDraft}
+                  placeholder="Type a message or command..."
+                  placeholderTextColor="rgba(220, 247, 235, 0.42)"
+                  returnKeyType="send"
+                  onSubmitEditing={handleSendDraft}
+                  style={styles.quickTypeInput}
+                />
                 <Pressable
-                  onPress={interrupt}
+                  onPress={handleSendDraft}
+                  disabled={!draft.trim()}
                   accessibilityRole="button"
-                  accessibilityLabel="Tap waveform to interrupt and speak"
-                  style={styles.waveHit}>
-                  <LiveVoiceWave
-                    state={phase}
-                    voiceLevel={voiceLevel}
-                    width={waveWidth}
-                    height={44}
+                  accessibilityLabel="Send typed message"
+                  style={({ pressed }) => [
+                    styles.quickTypeSend,
+                    !draft.trim() && styles.quickTypeSendDisabled,
+                    pressed && draft.trim() && styles.pressed,
+                  ]}>
+                  <ArrowUp
+                    size={17}
+                    color={draft.trim() ? Theme.colors.primaryDeep : 'rgba(220, 247, 235, 0.42)'}
+                    strokeWidth={2.7}
                   />
                 </Pressable>
-
-                {/* Optional inline typed command input */}
-                {showKeyboard ? (
-                  <View style={styles.inlineInputRow}>
-                    <TextInput
-                      value={typedDraft}
-                      onChangeText={setTypedDraft}
-                      onSubmitEditing={handleTypedSubmit}
-                      placeholder="Speak or type (e.g. Open Goals)..."
-                      placeholderTextColor={Theme.colors.textSubtle}
-                      returnKeyType="send"
-                      autoFocus
-                      style={styles.inlineInput}
-                    />
-                    <Pressable
-                      onPress={handleTypedSubmit}
-                      accessibilityRole="button"
-                      accessibilityLabel="Send command"
-                      style={styles.inlineSendBtn}>
-                      <ArrowUp size={16} color={Theme.colors.white} strokeWidth={2.5} />
-                    </Pressable>
-                  </View>
-                ) : null}
-
-                {/* Controls Footer */}
-                <View style={styles.controlsRow}>
-                  <Pressable
-                    onPress={cycleLanguage}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Voice language: ${langOption.label}`}
-                    style={({ pressed }) => [
-                      styles.controlPill,
-                      pressed && styles.pressed,
-                    ]}>
-                    <Globe size={13} color={Theme.colors.primary} strokeWidth={2.2} />
-                    <Text style={styles.controlPillText}>{langOption.shortLabel}</Text>
-                  </Pressable>
-
-                  <Pressable
-                    onPress={interrupt}
-                    accessibilityRole="button"
-                    accessibilityLabel={phase === 'speaking' ? 'Interrupt assistant' : 'Listen now'}
-                    style={({ pressed }) => [
-                      styles.micButton,
-                      phase === 'speaking' && styles.micButtonSpeaking,
-                      pressed && styles.pressed,
-                    ]}>
-                    {phase === 'speaking' ? (
-                      <Pause size={16} color={Theme.colors.white} strokeWidth={2.4} />
-                    ) : (
-                      <Mic size={16} color={Theme.colors.white} strokeWidth={2.4} />
-                    )}
-                    <Text style={styles.micButtonText}>
-                      {phase === 'speaking' ? 'Interrupt' : 'Speak'}
-                    </Text>
-                  </Pressable>
-
-                  <View style={styles.rightControls}>
-                    <Pressable
-                      onPress={() => setShowKeyboard((prev) => !prev)}
-                      accessibilityRole="button"
-                      accessibilityLabel="Toggle keyboard input"
-                      style={({ pressed }) => [
-                        styles.iconCircle,
-                        showKeyboard && styles.iconCircleActive,
-                        pressed && styles.pressed,
-                      ]}>
-                      <Keyboard
-                        size={16}
-                        color={showKeyboard ? Theme.colors.white : Theme.colors.primaryDeep}
-                        strokeWidth={2.1}
-                      />
-                    </Pressable>
-                    <Pressable
-                      onPress={exitLiveSession}
-                      accessibilityRole="button"
-                      accessibilityLabel="Close live voice"
-                      style={({ pressed }) => [
-                        styles.iconCircle,
-                        pressed && styles.pressed,
-                      ]}>
-                      <X size={16} color={Theme.colors.primaryDeep} strokeWidth={2.2} />
-                    </Pressable>
-                  </View>
-                </View>
               </View>
-            </GlassSurface>
-          </Animated.View>
+            ) : null}
+
+            {/* Gemini Live 4-Button Bottom Control Dock */}
+            <View style={styles.dock}>
+              <Pressable
+                onPress={togglePause}
+                accessibilityRole="button"
+                accessibilityLabel={isPaused ? 'Resume live voice' : 'Pause live voice'}
+                style={({ pressed }) => [
+                  styles.dockBtn,
+                  isPaused && styles.dockBtnPaused,
+                  pressed && styles.pressed,
+                ]}>
+                {isPaused ? (
+                  <Play size={21} color={Theme.colors.growthBright} strokeWidth={2.2} />
+                ) : (
+                  <Pause size={21} color="#F2FBF6" strokeWidth={2.1} />
+                )}
+              </Pressable>
+
+              <Pressable
+                onPress={toggleMute}
+                accessibilityRole="button"
+                accessibilityLabel={isMuted ? 'Unmute microphone' : 'Mute microphone'}
+                style={({ pressed }) => [
+                  styles.dockBtn,
+                  isMuted && styles.dockBtnMuted,
+                  pressed && styles.pressed,
+                ]}>
+                {isMuted ? (
+                  <MicOff size={21} color="#FCA5A5" strokeWidth={2.2} />
+                ) : (
+                  <Mic size={21} color="#F2FBF6" strokeWidth={2.1} />
+                )}
+              </Pressable>
+
+              <Pressable
+                onPress={() => setTypeBarOpen((prev) => !prev)}
+                accessibilityRole="button"
+                accessibilityLabel={typeBarOpen ? 'Hide keyboard input' : 'Type a message'}
+                style={({ pressed }) => [
+                  styles.dockBtn,
+                  typeBarOpen && styles.dockBtnActive,
+                  pressed && styles.pressed,
+                ]}>
+                <Keyboard
+                  size={21}
+                  color={typeBarOpen ? Theme.colors.growthBright : '#F2FBF6'}
+                  strokeWidth={2.1}
+                />
+              </Pressable>
+
+              <Pressable
+                onPress={exitLiveSession}
+                accessibilityRole="button"
+                accessibilityLabel="End live voice"
+                style={({ pressed }) => [
+                  styles.dockBtnEnd,
+                  pressed && styles.pressed,
+                ]}>
+                <X size={23} color="#FFFFFF" strokeWidth={2.4} />
+              </Pressable>
+            </View>
+          </View>
         </View>
       </KeyboardAvoidingView>
-    </View>
+
+      {/* Centered Mic / Network Issue Notice */}
+      {micError ? (
+        <View pointerEvents="box-none" style={styles.centerIssueOverlay}>
+          <View style={styles.centerIssueCard}>
+            <View style={styles.issueIconBadge}>
+              <AlertCircle size={18} color="#FDE68A" strokeWidth={2.2} />
+            </View>
+            <Text style={styles.centerIssueText}>{micError}</Text>
+            <View style={styles.issueActionsRow}>
+              <Pressable
+                onPress={interrupt}
+                accessibilityRole="button"
+                accessibilityLabel="Try speaking again"
+                style={({ pressed }) => [styles.issueBtnSecondary, pressed && styles.pressed]}>
+                <RotateCcw size={13} color="#E8F5EE" strokeWidth={2.3} />
+                <Text style={styles.issueBtnSecondaryText}>Try again</Text>
+              </Pressable>
+              <Pressable
+                onPress={handleOpenTypeInstead}
+                accessibilityRole="button"
+                accessibilityLabel="Type instead"
+                style={({ pressed }) => [styles.issueBtnSecondary, pressed && styles.pressed]}>
+                <Keyboard size={13} color="#E8F5EE" strokeWidth={2.2} />
+                <Text style={styles.issueBtnSecondaryText}>Type instead</Text>
+              </Pressable>
+              <Pressable
+                onPress={exitLiveSession}
+                accessibilityRole="button"
+                accessibilityLabel="Exit live voice"
+                style={({ pressed }) => [styles.issueBtnPrimary, pressed && styles.pressed]}>
+                <X size={13} color={Theme.colors.primaryDeep} strokeWidth={2.5} />
+                <Text style={styles.issueBtnPrimaryText}>Exit</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      ) : null}
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: {
+  portal: {
     ...StyleSheet.absoluteFill,
-    zIndex: 180,
+    backgroundColor: '#050B08',
+    zIndex: 185,
+    overflow: 'hidden',
   },
-  flexEnd: {
+  flex: {
     flex: 1,
-    justifyContent: 'flex-end',
   },
-  stage: {
-    width: '100%',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-  },
-  zLayer: {
-    position: 'relative',
-    zIndex: 1,
-  },
-  pressed: {
-    transform: [{ scale: 0.96 }],
-  },
-  /* Mascot */
-  mascotAnchor: {
-    alignItems: 'center',
-    marginBottom: 8,
-    zIndex: 4,
-  },
-  mascotPress: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  statusRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    marginTop: 2,
-    flexWrap: 'wrap',
-  },
-  statusPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: Theme.radii.full,
-    backgroundColor: withAlpha(Theme.colors.white, 0.88),
-    borderWidth: 1,
-    borderColor: withAlpha(Theme.colors.primary, 0.14),
-  },
-  statusDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: Theme.colors.growth,
-  },
-  statusText: {
-    fontFamily: Theme.font.bold,
-    fontSize: 11,
-    color: Theme.colors.primaryDeep,
-    letterSpacing: -0.1,
-  },
-  narrationPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: Theme.radii.full,
-    backgroundColor: withAlpha(Theme.colors.primary, 0.12),
-    maxWidth: 190,
-  },
-  narrationText: {
-    fontFamily: Theme.font.semibold,
-    fontSize: 11,
-    color: Theme.colors.primary,
-  },
-  /* Confirmation Card */
-  confirmWrap: {
-    width: '100%',
-    maxWidth: 368,
-    marginBottom: 10,
-    zIndex: 5,
-  },
-  confirmGlass: {
-    padding: 15,
-    backgroundColor: withAlpha(Theme.colors.surfaceSnow, 0.9),
-  },
-  confirmHeader: {
-    marginBottom: 10,
-  },
-  confirmEyebrow: {
-    fontFamily: Theme.font.bold,
-    fontSize: 10.5,
-    color: Theme.colors.amber,
-    letterSpacing: 0.6,
-    textTransform: 'uppercase',
-    marginBottom: 2,
-  },
-  confirmTitle: {
-    fontFamily: Theme.font.extrabold,
-    fontSize: 16,
-    color: Theme.colors.textDark,
-    letterSpacing: -0.3,
-  },
-  confirmSummary: {
-    fontFamily: Theme.font.medium,
-    fontSize: 13,
-    color: Theme.colors.textSlate,
-    marginTop: 2,
-  },
-  detailGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginBottom: 12,
-  },
-  detailChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 12,
-    backgroundColor: withAlpha(Theme.colors.primaryLight, 0.6),
-  },
-  detailLabel: {
-    fontFamily: Theme.font.medium,
-    fontSize: 10,
-    color: Theme.colors.muted,
-  },
-  detailValue: {
-    fontFamily: Theme.font.bold,
-    fontSize: 12,
-    color: Theme.colors.primaryDeep,
-  },
-  confirmActions: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  cancelBtn: {
+  content: {
     flex: 1,
-    height: 40,
-    borderRadius: Theme.radii.full,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: withAlpha(Theme.colors.white, 0.85),
-    borderWidth: 1,
-    borderColor: Theme.colors.border,
+    paddingHorizontal: 18,
+    justifyContent: 'space-between',
   },
-  cancelBtnText: {
-    fontFamily: Theme.font.bold,
-    fontSize: 13,
-    color: Theme.colors.textSlate,
-  },
-  confirmBtn: {
-    flex: 1.25,
-    height: 40,
-    borderRadius: Theme.radii.full,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: Theme.colors.primary,
-  },
-  confirmBtnDanger: {
-    backgroundColor: Theme.colors.danger,
-  },
-  confirmBtnText: {
-    fontFamily: Theme.font.bold,
-    fontSize: 13,
-    color: Theme.colors.white,
-  },
-  /* Language Picker */
-  langPopoverWrap: {
-    width: '100%',
-    maxWidth: 340,
-    marginBottom: 8,
-    zIndex: 6,
-  },
-  langPopover: {
-    padding: 10,
-    backgroundColor: withAlpha(Theme.colors.white, 0.94),
-  },
-  langGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    justifyContent: 'center',
-  },
-  langChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: Theme.radii.full,
-    backgroundColor: withAlpha(Theme.colors.primaryLight, 0.45),
-  },
-  langChipActive: {
-    backgroundColor: Theme.colors.primary,
-  },
-  langChipText: {
-    fontFamily: Theme.font.semibold,
-    fontSize: 12,
-    color: Theme.colors.primaryDeep,
-  },
-  langChipTextActive: {
-    color: Theme.colors.white,
-  },
-  /* Floating Glass Dock */
-  dockWrap: {
-    width: '100%',
-    maxWidth: 368,
-  },
-  dockGlass: {
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 14,
-    backgroundColor: withAlpha(Theme.colors.surfaceSnow, 0.72),
-  },
-  grabberRow: {
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  grabber: {
-    width: 34,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: withAlpha(Theme.colors.primaryDeep, 0.2),
-  },
-  captionsBox: {
-    alignItems: 'center',
-    minHeight: 42,
-    justifyContent: 'center',
-    marginBottom: 6,
-    paddingHorizontal: 6,
-  },
-  userCaption: {
-    fontFamily: Theme.font.medium,
-    fontSize: 12,
-    fontStyle: 'italic',
-    color: Theme.colors.muted,
-    textAlign: 'center',
-    marginBottom: 2,
-  },
-  assistantCaption: {
-    fontFamily: Theme.font.bold,
-    fontSize: 14,
-    lineHeight: 19,
-    color: Theme.colors.primaryDeep,
-    textAlign: 'center',
-    letterSpacing: -0.2,
-  },
-  micHint: {
-    fontFamily: Theme.font.medium,
-    fontSize: 11,
-    color: Theme.colors.textRust,
-    textAlign: 'center',
-    marginTop: 3,
-  },
-  waveHit: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 4,
-    marginBottom: 8,
-  },
-  inlineInputRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: withAlpha(Theme.colors.white, 0.88),
-    borderRadius: Theme.radii.full,
-    paddingLeft: 14,
-    paddingRight: 5,
-    height: 40,
-    marginBottom: 10,
-    borderWidth: 1,
-    borderColor: withAlpha(Theme.colors.primary, 0.16),
-  },
-  inlineInput: {
-    flex: 1,
-    minWidth: 0,
-    fontFamily: Theme.font.medium,
-    fontSize: 13.5,
-    color: Theme.colors.textDark,
-    backgroundColor: 'transparent',
-    padding: 0,
-    ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : null),
-  },
-  inlineSendBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: Theme.colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  controlsRow: {
+  /* Top Bar */
+  topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
+    zIndex: 20,
   },
-  controlPill: {
+  topBarLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 7,
+    flex: 1,
+    minWidth: 0,
+  },
+  brandPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    height: 32,
+    paddingHorizontal: 11,
+    borderRadius: Theme.radii.full,
+    backgroundColor: 'rgba(15, 24, 19, 0.78)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  statusDotWrap: {
+    width: 12,
+    height: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  statusDotRing: {
+    position: 'absolute',
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  statusDotCore: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  brandPillText: {
+    fontFamily: Theme.font.bold,
+    fontSize: 12.5,
+    color: '#F2FBF6',
+    letterSpacing: -0.2,
+  },
+  sarvamBadge: {
+    height: 26,
+    paddingHorizontal: 9,
+    borderRadius: Theme.radii.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: withAlpha('#14B8A6', 0.16),
+    borderWidth: 1,
+    borderColor: withAlpha('#5EEAD4', 0.3),
+  },
+  sarvamBadgeText: {
+    fontFamily: Theme.font.bold,
+    fontSize: 10.5,
+    color: '#5EEAD4',
+    letterSpacing: 0.15,
+  },
+  langPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    height: 34,
-    paddingHorizontal: 11,
+    height: 32,
+    paddingHorizontal: 10,
     borderRadius: Theme.radii.full,
-    backgroundColor: withAlpha(Theme.colors.white, 0.82),
+    backgroundColor: 'rgba(15, 24, 19, 0.78)',
     borderWidth: 1,
-    borderColor: withAlpha(Theme.colors.primary, 0.14),
+    borderColor: 'rgba(255, 255, 255, 0.1)',
   },
-  controlPillText: {
-    fontFamily: Theme.font.bold,
-    fontSize: 12,
-    color: Theme.colors.primaryDeep,
+  langPillActive: {
+    borderColor: withAlpha(Theme.colors.growthBright, 0.45),
+    backgroundColor: 'rgba(15, 32, 24, 0.92)',
   },
-  micButton: {
+  langPillText: {
+    fontFamily: Theme.font.semibold,
+    fontSize: 11.5,
+    color: '#E8F5EE',
+  },
+  ccButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(15, 24, 19, 0.78)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  ccButtonActive: {
+    borderColor: withAlpha(Theme.colors.growthBright, 0.36),
+    backgroundColor: withAlpha(Theme.colors.growth, 0.16),
+  },
+  /* Inline Language Popover */
+  langPopover: {
+    position: 'absolute',
+    top: 60,
+    left: 18,
+    right: 18,
+    maxWidth: 340,
+    maxHeight: 300,
+    borderRadius: 20,
+    padding: 12,
+    backgroundColor: 'rgba(12, 21, 16, 0.96)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    zIndex: 40,
+  },
+  langPopoverHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    height: 36,
-    paddingHorizontal: 16,
-    borderRadius: Theme.radii.full,
-    backgroundColor: Theme.colors.primary,
+    justifyContent: 'space-between',
+    paddingHorizontal: 4,
+    marginBottom: 8,
   },
-  micButtonSpeaking: {
-    backgroundColor: Theme.colors.primaryDeep,
-  },
-  micButtonText: {
+  langPopoverTitle: {
     fontFamily: Theme.font.bold,
     fontSize: 12.5,
-    color: Theme.colors.white,
+    color: 'rgba(220, 247, 235, 0.78)',
   },
-  rightControls: {
+  langCloseHit: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+  },
+  langScroll: {
+    maxHeight: 236,
+  },
+  langGrid: {
+    gap: 5,
+  },
+  langOption: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 9.5,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    borderWidth: 1,
+    borderColor: 'transparent',
   },
-  iconCircle: {
+  langOptionSelected: {
+    backgroundColor: withAlpha(Theme.colors.growth, 0.18),
+    borderColor: withAlpha(Theme.colors.growthBright, 0.35),
+  },
+  langOptionLabel: {
+    fontFamily: Theme.font.medium,
+    fontSize: 13.5,
+    color: '#E8F5EE',
+  },
+  langOptionLabelSelected: {
+    fontFamily: Theme.font.bold,
+    color: Theme.colors.growthBright,
+  },
+  /* Center Stage */
+  centerStage: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingVertical: 12,
+  },
+  stageSpacer: {
+    flex: 1,
+  },
+  cardsScroll: {
+    flexGrow: 0,
+    maxHeight: '78%',
+  },
+  cardsContent: {
+    paddingTop: 4,
+    paddingBottom: 14,
+  },
+  stateSubtitle: {
+    fontFamily: Theme.font.medium,
+    fontSize: 15,
+    lineHeight: 21,
+    color: 'rgba(220, 247, 235, 0.62)',
+    textAlign: 'center',
+    letterSpacing: -0.1,
+    paddingVertical: 8,
+  },
+  /* Bottom Area */
+  bottomArea: {
+    gap: 12,
+  },
+  captionPress: {
+    paddingVertical: 4,
+  },
+  captionsHiddenSpacer: {
+    height: 16,
+  },
+  /* Inline Quick-Type Bar */
+  quickTypeBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingLeft: 16,
+    paddingRight: 6,
+    paddingVertical: 6,
+    borderRadius: Theme.radii.full,
+    backgroundColor: 'rgba(15, 24, 19, 0.9)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+  },
+  quickTypeInput: {
+    flex: 1,
+    minHeight: 34,
+    fontFamily: Theme.font.medium,
+    fontSize: 14.5,
+    color: '#F4FCF7',
+    paddingVertical: 2,
+  },
+  quickTypeSend: {
     width: 34,
     height: 34,
     borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: withAlpha(Theme.colors.white, 0.82),
-    borderWidth: 1,
-    borderColor: withAlpha(Theme.colors.primary, 0.12),
+    backgroundColor: Theme.colors.growthBright,
   },
-  iconCircleActive: {
-    backgroundColor: Theme.colors.primary,
-    borderColor: Theme.colors.primary,
+  quickTypeSendDisabled: {
+    backgroundColor: 'rgba(255, 255, 255, 0.09)',
+  },
+  /* 4-Button Bottom Control Dock */
+  dock: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-evenly',
+    paddingTop: 6,
+    paddingBottom: 2,
+  },
+  dockBtn: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.09)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.13)',
+  },
+  dockBtnActive: {
+    backgroundColor: withAlpha(Theme.colors.growth, 0.24),
+    borderColor: withAlpha(Theme.colors.growthBright, 0.45),
+  },
+  dockBtnPaused: {
+    backgroundColor: withAlpha(Theme.colors.growth, 0.22),
+    borderColor: withAlpha(Theme.colors.growthBright, 0.48),
+  },
+  dockBtnMuted: {
+    backgroundColor: 'rgba(239, 68, 68, 0.18)',
+    borderColor: 'rgba(248, 113, 113, 0.42)',
+  },
+  dockBtnEnd: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(239, 68, 68, 0.22)',
+    borderWidth: 1,
+    borderColor: 'rgba(248, 113, 113, 0.42)',
+  },
+  pressed: {
+    transform: [{ scale: 0.94 }],
+  },
+  /* Centered Issue Notice */
+  centerIssueOverlay: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+    zIndex: 50,
+  },
+  centerIssueCard: {
+    width: '100%',
+    maxWidth: 340,
+    alignItems: 'center',
+    gap: 11,
+    paddingHorizontal: 18,
+    paddingVertical: 18,
+    borderRadius: 22,
+    backgroundColor: 'rgba(13, 24, 18, 0.94)',
+    borderWidth: 1,
+    borderColor: 'rgba(253, 230, 138, 0.28)',
+  },
+  issueIconBadge: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(253, 230, 138, 0.14)',
+  },
+  centerIssueText: {
+    fontFamily: Theme.font.medium,
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: '#FEF3C7',
+    textAlign: 'center',
+  },
+  issueActionsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 2,
+  },
+  issueBtnSecondary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    height: 34,
+    paddingHorizontal: 12,
+    borderRadius: Theme.radii.full,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+  },
+  issueBtnSecondaryText: {
+    fontFamily: Theme.font.bold,
+    fontSize: 12,
+    color: '#E8F5EE',
+  },
+  issueBtnPrimary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    height: 34,
+    paddingHorizontal: 14,
+    borderRadius: Theme.radii.full,
+    backgroundColor: Theme.colors.growthBright,
+  },
+  issueBtnPrimaryText: {
+    fontFamily: Theme.font.bold,
+    fontSize: 12,
+    color: Theme.colors.primaryDeep,
   },
 });
 

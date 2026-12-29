@@ -31,7 +31,8 @@
       "predictiveBackGestureEnabled": false,
       "permissions": [
         "android.permission.USE_BIOMETRIC",
-        "android.permission.USE_FINGERPRINT"
+        "android.permission.USE_FINGERPRINT",
+        "android.permission.RECORD_AUDIO"
       ]
     },
     "plugins": [
@@ -106,7 +107,18 @@
       "reactCompiler": true
     },
     "extra": {
-      "router": {}
-    }
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "expo-status-bar": {
+        "style": "dark"
+      },
+      "eas": {
+        "projectId": "83f3ad0c-fba9-4829-ada8-5d786399a0bd"
+      }
+    },
+    "owner": "bytescom"
   }
 }

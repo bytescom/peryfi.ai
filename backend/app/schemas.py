@@ -34,6 +34,8 @@ class ChatCompletionRequest(BaseModel):
     messages: list[ChatMessage]
     conversation_id: str | None = None
     context_filter: ContextFilter | None = None
+    finance_context: dict[str, Any] | None = None
+    language: str | None = None
 
 
 class ChatCompletionResponse(BaseModel):

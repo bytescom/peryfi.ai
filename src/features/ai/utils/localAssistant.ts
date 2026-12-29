@@ -1,13 +1,21 @@
 import { Theme } from '@/constants/theme';
 import { getBudgetRows } from '@/db/queries/budgets';
 import { getGoals } from '@/db/queries/goals';
+import { getLoans } from '@/db/queries/loans';
+import { listRecurringRules } from '@/db/queries/recurringRules';
 import {
   getExpenseByCategory,
   getExpenseByMonth,
   getTopMerchants,
 } from '@/db/queries/spending';
 import type { Account, Category } from '@/db/types';
-import { isAiBackendAvailable, sendChatMessage } from '@/lib/aiClient';
+import {
+  isAiBackendAvailable,
+  sendChatMessage,
+  type FinanceContextSnapshot,
+} from '@/lib/aiClient';
+import { AI_CONNECTORS, useAiConnectorsStore } from '@/stores/aiConnectorsStore';
+import { localMonthKey } from '@/utils/dates';
 import { formatCurrency } from '@/utils/formatters';
 import { fromPaise, toPaise } from '@/utils/money';
 import {
@@ -134,15 +142,6 @@ export const ASSISTANT_MODES: AssistantModeMeta[] = [
       },
     ],
   },
-];
-
-export const QUICK_PROMPTS: { label: string; prompt: string }[] = [
-  { label: 'Analyze my spending this month', prompt: 'Analyze my spending this month' },
-  { label: 'How can I save more?', prompt: 'How can I save more?' },
-  { label: 'Check my budget', prompt: 'Check my budget' },
-  { label: 'Where did I spend most?', prompt: 'Where did I spend most?' },
-  { label: "What's safe to spend today?", prompt: "What's safe to spend today?" },
-  { label: 'Check my savings goals', prompt: 'Check my savings goals' },
 ];
 
 export function getModeMeta(mode: AssistantMode): AssistantModeMeta {
@@ -600,6 +599,119 @@ async function buildGoalsReply(): Promise<AssistantReply> {
   };
 }
 
+async function buildChatFinanceContext(
+  context: AssistantContext
+): Promise<FinanceContextSnapshot> {
+  const monthKey = localMonthKey();
+  const connectorState = useAiConnectorsStore.getState().connected;
+
+  const [budgetsResult, goalsResult, loansResult, rulesResult] = await Promise.allSettled([
+    (async () => {
+      try {
+        return await getBudgetRows(monthKey);
+      } catch {
+        return [];
+      }
+    })(),
+    (async () => {
+      try {
+        return await getGoals();
+      } catch {
+        return [];
+      }
+    })(),
+    (async () => {
+      try {
+        return await getLoans();
+      } catch {
+        return [];
+      }
+    })(),
+    (async () => {
+      try {
+        return await listRecurringRules();
+      } catch {
+        return [];
+      }
+    })(),
+  ]);
+
+  const rawBudgets = budgetsResult.status === 'fulfilled' ? budgetsResult.value : [];
+  const rawGoals = goalsResult.status === 'fulfilled' ? goalsResult.value : [];
+  const rawLoans = loansResult.status === 'fulfilled' ? loansResult.value : [];
+  const rawRules = rulesResult.status === 'fulfilled' ? rulesResult.value : [];
+
+  return {
+    currency: 'INR',
+    totalBalance: context.summary.totalBalance,
+    monthlyIncome: context.summary.monthlyIncome,
+    monthlyExpense: context.summary.monthlyExpense,
+    safeToSpend: context.summary.safeToSpend,
+    accounts: context.accounts
+      .filter((a) => !a.archivedAt && !a.deletedAt)
+      .slice(0, 10)
+      .map((a) => {
+        const maybeBalance = (a as Account & { balance?: number }).balance;
+        return {
+          name: a.name,
+          type: a.type,
+          balance:
+            typeof maybeBalance === 'number' && Number.isFinite(maybeBalance)
+              ? maybeBalance
+              : a.initialBalance,
+        };
+      }),
+    categories: context.categories
+      .filter((c) => !c.hidden && !c.deletedAt)
+      .slice(0, 25)
+      .map((c) => ({ name: c.name, type: c.type })),
+    recentTransactions: [],
+    budgets: rawBudgets
+      .filter((b) => b.limit > 0 || b.spent > 0)
+      .slice(0, 20)
+      .map((b) => ({
+        category: b.name,
+        spent: b.spent,
+        limit: b.limit,
+        remaining: Math.max(0, b.limit - b.spent),
+      })),
+    goals: rawGoals
+      .filter((g) => !g.deletedAt)
+      .slice(0, 15)
+      .map((g) => ({
+        name: g.name,
+        saved: g.saved,
+        target: g.target,
+        targetDate: g.targetDate,
+      })),
+    loans: rawLoans
+      .filter((l) => !l.deletedAt)
+      .slice(0, 20)
+      .map((l) => ({
+        name: l.name,
+        direction: l.direction,
+        amount: l.amount,
+        settled: Boolean(l.settledAt),
+      })),
+    subscriptions: rawRules
+      .filter((r) => !r.deletedAt)
+      .slice(0, 20)
+      .map((r) => ({
+        name: r.name,
+        amount: r.amount,
+        interval: r.interval,
+        nextDue: r.nextDue,
+        kind: r.kind,
+        active: Boolean(r.active),
+      })),
+    connectors: AI_CONNECTORS.map((c) => ({
+      id: c.id,
+      name: c.name,
+      connected: Boolean(connectorState[c.id]),
+    })),
+  };
+}
+
 export async function generateAssistantReply(
   prompt: string,
   context: AssistantContext
@@ -607,6 +719,7 @@ export async function generateAssistantReply(
   // Optional V2 remote backend hook — seamlessly falls back to local intelligence when offline.
   if (isAiBackendAvailable()) {
     try {
+      const financeContext = await buildChatFinanceContext(context);
       const response = await sendChatMessage({
         messages: [
           ...context.history.map((m) => ({
@@ -617,6 +730,7 @@ export async function generateAssistantReply(
           })),
           { sender: 'user', content: prompt },
         ],
+        finance_context: financeContext,
       });
       return {
         text: response.message.content,

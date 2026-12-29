@@ -25,6 +25,36 @@ export interface ChatMessage {
   citations?: ChatMessageCitation[];
 }
 
+export interface FinanceContextSnapshot {
+  currency: string;
+  totalBalance: number;
+  monthlyIncome: number;
+  monthlyExpense: number;
+  safeToSpend: number;
+  accounts: { name: string; type: string; balance?: number }[];
+  categories: { name: string; type: string }[];
+  recentTransactions: {
+    id?: string;
+    title: string;
+    amount: number;
+    type: string;
+    category: string;
+    date?: string;
+  }[];
+  budgets?: { category: string; spent: number; limit: number; remaining: number }[];
+  goals?: { name: string; saved: number; target: number; targetDate: string }[];
+  loans?: { name: string; direction: 'owed' | 'owe'; amount: number; settled: boolean }[];
+  subscriptions?: {
+    name: string;
+    amount: number;
+    interval: string;
+    nextDue: string;
+    kind: string;
+    active: boolean;
+  }[];
+  connectors?: { id: string; name: string; connected: boolean }[];
+}
+
 export interface ChatCompletionRequest {
   messages: ChatMessage[];
   conversation_id?: string;
@@ -35,6 +65,8 @@ export interface ChatCompletionRequest {
       end_date: string;
     };
   };
+  finance_context?: FinanceContextSnapshot;
+  language?: string;
 }
 
 export interface ChatCompletionResponse {

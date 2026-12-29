@@ -12,7 +12,7 @@ import {
   type TextInputKeyPressEvent,
 } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { useRouter } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useShallow } from 'zustand/react/shallow';
 import {
@@ -39,10 +39,8 @@ import { Theme, withAlpha } from '@/constants/theme';
 import { useAiChatStore } from '@/stores/aiChatStore';
 import { useVoiceAgentStore } from '@/stores/voiceAgentStore';
 import { haptics } from '@/utils/haptics';
-import {
-  AssistantModeHistorySheet,
-  QuickPromptsSheet,
-} from '../components/AssistantSheets';
+import { AssistantModeHistorySheet } from '../components/AssistantSheets';
+import { ToolsConnectorsSheet } from '../components/ToolsConnectorsSheet';
 import {
   ChatMessageBubble,
   FollowUpChips,
@@ -387,11 +385,11 @@ export function AIScreen() {
         onDeleteThread={deleteThread}
       />
 
-      <QuickPromptsSheet
+      <ToolsConnectorsSheet
         visible={quickSheetOpen}
         onClose={() => setQuickSheetOpen(false)}
-        onSelectPrompt={(prompt) => handleSend(prompt)}
-        onAddTransaction={() => router.push('/transactions/new')}
+        onOpenRoute={(route) => router.push(route as Href)}
+        onRunPrompt={(prompt) => handleSend(prompt)}
       />
     </View>
   );

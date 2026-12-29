@@ -1,8 +1,11 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, status
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
+from ..agent.graph import run_langgraph_turn
 from ..auth import AuthenticatedUser, get_current_user
 from ..config import settings
 from ..schemas import (
@@ -15,29 +18,76 @@ from ..schemas import (
 router = APIRouter(prefix="/api/v1", tags=["chat"])
 
 
+def _seed_history(messages: list[ChatMessage]) -> list[BaseMessage]:
+    seeded: list[BaseMessage] = []
+    for msg in messages:
+        text = msg.content.strip()
+        if not text:
+            continue
+        if msg.sender == "assistant":
+            seeded.append(AIMessage(content=text))
+        elif msg.sender == "system":
+            seeded.append(SystemMessage(content=text))
+        else:
+            seeded.append(HumanMessage(content=text))
+    return seeded
+
+
 @router.post("/chat", response_model=ApiResponseEnvelope[ChatCompletionResponse])
 async def chat_completion(
     payload: ChatCompletionRequest,
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> ApiResponseEnvelope[ChatCompletionResponse]:
-    last_user_text = next(
-        (m.content for m in reversed(payload.messages) if m.sender == "user"),
-        "",
-    ).strip()
+    if not settings.is_sarvam_configured:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="SARVAM_NOT_CONFIGURED",
+        )
 
     conversation_id = payload.conversation_id or str(uuid4())
     now = datetime.now(timezone.utc).isoformat()
 
-    status_note = (
-        f"Sarvam AI is configured ({settings.sarvam_llm_model}). Ready to wire live LLM calls."
-        if settings.is_sarvam_configured
-        else "Sarvam AI key is not set yet. Add SARVAM_API_KEY in backend/.env to enable live responses."
-    )
-    reply_text = (
-        f"[Stub reply for {user.id}] Received: \"{last_user_text}\". {status_note}"
-        if last_user_text
-        else f"[Stub reply for {user.id}] Ask me anything about your spending, budgets, or goals. {status_note}"
-    )
+    last_user_idx = -1
+    for idx in range(len(payload.messages) - 1, -1, -1):
+        if payload.messages[idx].sender == "user" and payload.messages[idx].content.strip():
+            last_user_idx = idx
+            break
+
+    user_text = payload.messages[last_user_idx].content.strip() if last_user_idx >= 0 else ""
+    history_seed = _seed_history(payload.messages[:last_user_idx]) if last_user_idx > 0 else []
+
+    if not user_text:
+        user_text = "Give me a quick overview of my finances."
+
+    try:
+        outcome = await run_langgraph_turn(
+            thread_id=conversation_id,
+            user_text=user_text,
+            user_id=user.id,
+            finance_context=payload.finance_context,
+            language=payload.language or "auto",
+            mode="chat",
+            history_seed=history_seed,
+        )
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Sarvam AI returned HTTP {exc.response.status_code}.",
+        ) from exc
+    except httpx.RequestError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Could not reach Sarvam AI: {exc}",
+        ) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Agent chat failed: {exc}",
+        ) from exc
+
+    reply_text = outcome.text.strip()
+    if not reply_text:
+        reply_text = "I couldn't generate a response just now. Please try asking again."
 
     response = ChatCompletionResponse(
         conversation_id=conversation_id,

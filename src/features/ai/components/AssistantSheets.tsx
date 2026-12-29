@@ -1,7 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
-  ArrowRight,
   Check,
   MessageSquare,
   Plus,
@@ -14,7 +13,7 @@ import { GlassSurface } from '@/components/glass/GlassSurface';
 import { Theme, withAlpha } from '@/constants/theme';
 import { haptics } from '@/utils/haptics';
 import type { AIConversationThread, AssistantMode } from '../types';
-import { ASSISTANT_MODES, QUICK_PROMPTS } from '../utils/localAssistant';
+import { ASSISTANT_MODES } from '../utils/localAssistant';
 
 export interface AssistantModeHistorySheetProps {
   visible: boolean;
@@ -66,20 +65,22 @@ export function AssistantModeHistorySheet({
                   mode="static"
                   radius={18}
                   style={[styles.modeCard, selected && styles.modeCardSelected]}>
-                  <View style={styles.modeTextWrap}>
-                    <Text style={styles.modeTitle}>{mode.label}</Text>
-                    <Text style={styles.modeSubtitle} numberOfLines={2}>
-                      {mode.subtitle}
-                    </Text>
-                  </View>
-                  <View
-                    style={[
-                      styles.modeCheck,
-                      selected ? styles.modeCheckActive : styles.modeCheckIdle,
-                    ]}>
-                    {selected ? (
-                      <Check size={14} color={Theme.colors.white} strokeWidth={2.6} />
-                    ) : null}
+                  <View style={[styles.zLayer, styles.modeRowInner]}>
+                    <View style={styles.modeTextWrap}>
+                      <Text style={styles.modeTitle}>{mode.label}</Text>
+                      <Text style={styles.modeSubtitle} numberOfLines={2}>
+                        {mode.subtitle}
+                      </Text>
+                    </View>
+                    <View
+                      style={[
+                        styles.modeCheck,
+                        selected ? styles.modeCheckActive : styles.modeCheckIdle,
+                      ]}>
+                      {selected ? (
+                        <Check size={14} color={Theme.colors.white} strokeWidth={2.6} />
+                      ) : null}
+                    </View>
                   </View>
                 </GlassSurface>
               </Pressable>
@@ -104,10 +105,12 @@ export function AssistantModeHistorySheet({
         <Text style={styles.sectionLabel}>Recent chats</Text>
         {threads.length === 0 ? (
           <GlassSurface tone="light" mode="static" radius={18} style={styles.emptyHistory}>
-            <Sparkles size={18} color={Theme.colors.primary} strokeWidth={2} />
-            <Text style={styles.emptyHistoryText}>
-              Your conversations from this session will appear here.
-            </Text>
+            <View style={[styles.zLayer, styles.emptyHistoryInner]}>
+              <Sparkles size={18} color={Theme.colors.primary} strokeWidth={2} />
+              <Text style={styles.emptyHistoryText}>
+                Your conversations from this session will appear here.
+              </Text>
+            </View>
           </GlassSurface>
         ) : (
           <View style={styles.threadList}>
@@ -121,110 +124,50 @@ export function AssistantModeHistorySheet({
                   mode="static"
                   radius={16}
                   style={[styles.threadRow, isCurrent && styles.modeCardSelected]}>
-                  <Pressable
-                    onPress={() => {
-                      haptics.tap();
-                      onSelectThread(thread.id);
-                      onClose();
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Open conversation ${thread.title}`}
-                    style={styles.threadMain}>
-                    <View style={styles.threadIconWrap}>
-                      <MessageSquare
-                        size={15}
-                        color={isCurrent ? Theme.colors.primary : Theme.colors.muted}
-                        strokeWidth={2}
-                      />
-                    </View>
-                    <View style={styles.threadCopy}>
-                      <Text style={styles.threadTitle} numberOfLines={1}>
-                        {thread.title}
-                      </Text>
-                      <Text style={styles.threadMeta}>
-                        {count} {count === 1 ? 'message' : 'messages'}
-                      </Text>
-                    </View>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => {
-                      haptics.tap();
-                      onDeleteThread(thread.id);
-                    }}
-                    hitSlop={8}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Delete conversation ${thread.title}`}
-                    style={styles.trashBtn}>
-                    <Trash2 size={15} color={Theme.colors.muted} strokeWidth={2} />
-                  </Pressable>
+                  <View style={[styles.zLayer, styles.threadRowInner]}>
+                    <Pressable
+                      onPress={() => {
+                        haptics.tap();
+                        onSelectThread(thread.id);
+                        onClose();
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Open conversation ${thread.title}`}
+                      style={styles.threadMain}>
+                      <View style={styles.threadIconWrap}>
+                        <MessageSquare
+                          size={15}
+                          color={isCurrent ? Theme.colors.primary : Theme.colors.muted}
+                          strokeWidth={2}
+                        />
+                      </View>
+                      <View style={styles.threadCopy}>
+                        <Text style={styles.threadTitle} numberOfLines={1}>
+                          {thread.title}
+                        </Text>
+                        <Text style={styles.threadMeta}>
+                          {count} {count === 1 ? 'message' : 'messages'}
+                        </Text>
+                      </View>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => {
+                        haptics.tap();
+                        onDeleteThread(thread.id);
+                      }}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Delete conversation ${thread.title}`}
+                      style={styles.trashBtn}>
+                      <Trash2 size={15} color={Theme.colors.muted} strokeWidth={2} />
+                    </Pressable>
+                  </View>
                 </GlassSurface>
               );
             })}
           </View>
         )}
       </View>
-    </GlassSheet>
-  );
-}
-
-export interface QuickPromptsSheetProps {
-  visible: boolean;
-  onClose: () => void;
-  onSelectPrompt: (prompt: string) => void;
-  onAddTransaction: () => void;
-}
-
-export function QuickPromptsSheet({
-  visible,
-  onClose,
-  onSelectPrompt,
-  onAddTransaction,
-}: QuickPromptsSheetProps) {
-  return (
-    <GlassSheet
-      visible={visible}
-      onClose={onClose}
-      title="Quick Prompts"
-      maxHeightRatio={0.75}>
-      <View style={styles.promptList}>
-        {QUICK_PROMPTS.map((item) => (
-          <Pressable
-            key={item.prompt}
-            onPress={() => {
-              haptics.tap();
-              onClose();
-              onSelectPrompt(item.prompt);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={item.label}>
-            <GlassSurface tone="light" mode="static" radius={16} style={styles.promptRow}>
-              <View style={styles.promptLeft}>
-                <Sparkles size={15} color={Theme.colors.primary} strokeWidth={2.2} />
-                <Text style={styles.promptLabel}>{item.label}</Text>
-              </View>
-              <ArrowRight size={15} color={Theme.colors.muted} strokeWidth={2.2} />
-            </GlassSurface>
-          </Pressable>
-        ))}
-      </View>
-
-      <Pressable
-        onPress={() => {
-          haptics.tap();
-          onClose();
-          onAddTransaction();
-        }}
-        accessibilityRole="button"
-        accessibilityLabel="Log a new transaction"
-        style={styles.shortcutWrap}>
-        <GlassSurface tone="brand" mode="static" radius={16} style={styles.shortcutRow}>
-          <View style={styles.promptLeft}>
-            <Plus size={16} color={Theme.colors.white} strokeWidth={2.6} />
-            <Text style={styles.shortcutText}>Log a new transaction</Text>
-          </View>
-          <ArrowRight size={15} color={Theme.colors.white} strokeWidth={2.4} />
-        </GlassSurface>
-      </Pressable>
     </GlassSheet>
   );
 }
@@ -245,12 +188,18 @@ const styles = StyleSheet.create({
   modeList: {
     gap: 8,
   },
+  zLayer: {
+    position: 'relative',
+    zIndex: 1,
+  },
   modeCard: {
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  modeRowInner: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
     gap: 12,
   },
   modeCardSelected: {
@@ -290,11 +239,13 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   emptyHistory: {
+    paddingHorizontal: 14,
+    paddingVertical: 16,
+  },
+  emptyHistoryInner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 16,
   },
   emptyHistoryText: {
     flex: 1,
@@ -307,11 +258,13 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   threadRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
     paddingLeft: 12,
     paddingRight: 8,
     paddingVertical: 10,
+  },
+  threadRowInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   threadMain: {
     flex: 1,
@@ -343,44 +296,5 @@ const styles = StyleSheet.create({
   },
   trashBtn: {
     padding: 8,
-  },
-  promptList: {
-    gap: 8,
-    marginBottom: 14,
-  },
-  promptRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingVertical: 13,
-    gap: 10,
-  },
-  promptLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    flex: 1,
-  },
-  promptLabel: {
-    fontFamily: Theme.font.medium,
-    fontSize: 14,
-    color: Theme.colors.primaryDeep,
-    flex: 1,
-  },
-  shortcutWrap: {
-    marginBottom: 4,
-  },
-  shortcutRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-  },
-  shortcutText: {
-    fontFamily: Theme.font.bold,
-    fontSize: 14,
-    color: Theme.colors.white,
   },
 });

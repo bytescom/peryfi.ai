@@ -154,11 +154,21 @@ function AiTabButton({ compact }: { compact: boolean }) {
   const exitLiveSession = useVoiceAgentStore((s) => s.exitLiveSession);
 
   const longPressHandledRef = useRef(false);
+  const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const holdGlowScale = useSharedValue(1);
 
   useEffect(() => {
     holdGlowScale.set(withSpring(liveOpen ? 1.18 : 1, Theme.motion.spring.soft));
   }, [liveOpen, holdGlowScale]);
+
+  useEffect(() => {
+    return () => {
+      if (singleTapTimerRef.current) {
+        clearTimeout(singleTapTimerRef.current);
+        singleTapTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const holdGlowStyle = useAnimatedStyle(() => ({
     transform: [{ scale: holdGlowScale.get() }],
@@ -177,6 +187,10 @@ function AiTabButton({ compact }: { compact: boolean }) {
 
   const handleLongPress = () => {
     longPressHandledRef.current = true;
+    if (singleTapTimerRef.current) {
+      clearTimeout(singleTapTimerRef.current);
+      singleTapTimerRef.current = null;
+    }
     haptics.press();
     if (liveOpen) {
       exitLiveSession();
@@ -192,9 +206,20 @@ function AiTabButton({ compact }: { compact: boolean }) {
     }
     if (liveOpen) {
       exitLiveSession();
-    } else {
-      openChatSheet();
+      return;
     }
+    // Double-tap / double-click within 260ms launches full-screen Live Voice AI directly.
+    if (singleTapTimerRef.current) {
+      clearTimeout(singleTapTimerRef.current);
+      singleTapTimerRef.current = null;
+      haptics.press();
+      startLiveSession();
+      return;
+    }
+    singleTapTimerRef.current = setTimeout(() => {
+      singleTapTimerRef.current = null;
+      openChatSheet();
+    }, 260);
   };
 
   return (

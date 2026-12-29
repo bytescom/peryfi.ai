@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams } from 'expo-router';
@@ -37,19 +37,21 @@ export function AnalyticsScreen({ initialTab = 'transactions' }: { initialTab?: 
   const entranceRun = useTabSwitchRunId();
   const params = useLocalSearchParams<{ tab?: string }>();
 
-  const resolvedInitialTab: AnalyticsTab =
+  const paramTab: AnalyticsTab | null =
     params.tab === 'transactions' || params.tab === 'categories' || params.tab === 'budget'
-      ? (params.tab as AnalyticsTab)
-      : initialTab;
+      ? params.tab
+      : null;
 
-  const [activeTab, setActiveTab] = useState<AnalyticsTab>(resolvedInitialTab);
+  const [activeTab, setActiveTab] = useState<AnalyticsTab>(paramTab ?? initialTab);
+  const [prevParamTab, setPrevParamTab] = useState<AnalyticsTab | null>(paramTab);
 
   // Switch segment when navigated to with `?tab=transactions|categories|budget` while already mounted.
-  useEffect(() => {
-    if (params.tab === 'transactions' || params.tab === 'categories' || params.tab === 'budget') {
-      setActiveTab(params.tab);
+  if (paramTab !== prevParamTab) {
+    setPrevParamTab(paramTab);
+    if (paramTab) {
+      setActiveTab(paramTab);
     }
-  }, [params.tab]);
+  }
 
   // Analytics keeps an INDEPENDENT reporting period — presets and custom ranges
   // here never touch the dashboard or the transactions list.

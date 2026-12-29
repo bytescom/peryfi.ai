@@ -40,8 +40,13 @@ jest.mock('react-native-reanimated', () => {
     return output[output.length - 1];
   };
 
-  const animate = (Component) =>
-    React.forwardRef((props, ref) => React.createElement(Component, { ...props, ref }));
+  const animate = (Component) => {
+    const AnimatedComponent = React.forwardRef((props, ref) =>
+      React.createElement(Component, { ...props, ref })
+    );
+    AnimatedComponent.displayName = `Animated(${Component?.displayName || Component?.name || 'Component'})`;
+    return AnimatedComponent;
+  };
   const Animated = Object.assign(animate, {
     View: animate(View),
     Text: animate(Text),
