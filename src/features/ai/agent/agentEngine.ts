@@ -302,6 +302,7 @@ function detectGreeting(lower: string): boolean {
 export interface AgentPlanContext {
   mode?: AssistantMode;
   history?: AIChatMessage[];
+  model?: string;
 }
 
 /**
@@ -650,6 +651,7 @@ export async function planAgentTurn(
     categories: finance.categories,
     cycleStartDay: finance.cycleStartDay,
     history: context.history ?? [],
+    model: context.model,
   });
 
   return {

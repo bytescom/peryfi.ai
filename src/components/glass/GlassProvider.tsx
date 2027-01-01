@@ -3,22 +3,18 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useState,
-  type ComponentRef,
   type ReactNode,
-  type RefObject,
 } from 'react';
-import { AccessibilityInfo, Platform, StyleSheet, View } from 'react-native';
-import { BlurTargetView } from 'expo-blur';
+import { AccessibilityInfo, Platform } from 'react-native';
 import { isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
 
 /**
  * How much of the glass material a device can actually render.
  *
  * - `liquid`     iOS 26+ — Apple's native `UIGlassEffect` (lensing, refraction, adaptation).
- * - `frosted`    Everything else that can blur its backdrop: iOS < 26, Android 12+, web.
- * - `dense`      No blur available (Android < 12) — the tint alone carries the surface.
+ * - `frosted`    iOS fallback and web backdrop blur.
+ * - `dense`      Android painted glass, with no recursive backdrop sampling.
  * - `opaque`     The user turned on Reduce Transparency — no translucency at all.
  */
 export type GlassTier = 'liquid' | 'frosted' | 'dense' | 'opaque';
@@ -33,17 +29,18 @@ function detectTier(reduceTransparency: boolean): GlassTier {
       // Fall through to the painted material.
     }
   }
-  if (Platform.OS === 'android' && Number(Platform.Version) < 31) return 'dense';
+  // On Android a BlurView cannot be a descendant of the target it samples.
+  // The shared root contains every glass control, including the first onboarding
+  // frame. Use the painted tier until a screen supplies a separate sibling target.
+  if (Platform.OS === 'android') return 'dense';
   return 'frosted';
 }
 
 interface GlassContextValue {
   tier: GlassTier;
-  /** The view every fallback blur samples from. Null when the device cannot blur. */
-  blurTarget: RefObject<ComponentRef<typeof View> | null> | null;
 }
 
-const GlassContext = createContext<GlassContextValue>({ tier: 'dense', blurTarget: null });
+const GlassContext = createContext<GlassContextValue>({ tier: 'dense' });
 
 export function useGlass() {
   return useContext(GlassContext);
@@ -60,17 +57,7 @@ export function GlassOverlay({ children }: { children: ReactNode }) {
   return <InOverlayContext.Provider value>{children}</InOverlayContext.Provider>;
 }
 
-/**
- * Mounts once at the app root. On Android it wraps the whole app in the single
- * `BlurTargetView` that every frosted surface samples from — sharing one target is far
- * cheaper than giving each surface its own, and it is what lets the tab bar blur live
- * scrolling content. The tier is resolved before first paint (both checks are
- * synchronous), then downgraded if the user has Reduce Transparency enabled.
- */
 export function GlassProvider({ children }: { children: ReactNode }) {
-  // `BlurTargetView` is a function component off Android and a native view on it, so its
-  // published ref type fits neither. The ref only ever travels back into `BlurView`.
-  const blurTarget = useRef<ComponentRef<typeof View>>(null);
   const [tier, setTier] = useState<GlassTier>(() => detectTier(false));
 
   useEffect(() => {
@@ -95,20 +82,6 @@ export function GlassProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const value = useMemo(
-    () => ({ tier, blurTarget: tier === 'frosted' ? blurTarget : null }),
-    [tier]
-  );
-
-  return (
-    <GlassContext.Provider value={value}>
-      <BlurTargetView ref={blurTarget as never} style={styles.fill} collapsable={false}>
-        {children}
-      </BlurTargetView>
-    </GlassContext.Provider>
-  );
+  const value = useMemo(() => ({ tier }), [tier]);
+  return <GlassContext.Provider value={value}>{children}</GlassContext.Provider>;
 }
-
-const styles = StyleSheet.create({
-  fill: { flex: 1 },
-});

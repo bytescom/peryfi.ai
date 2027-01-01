@@ -25,6 +25,7 @@ import { Theme, withAlpha } from '@/constants/theme';
 import { useMotionAllowed } from '@/components/motion/useMotionAllowed';
 import { GlassCircleButton } from './GlassCircleButton';
 import { GlassOverlay } from './GlassProvider';
+import { webModalFrame } from './webFrame';
 import { GlassSurface } from './GlassSurface';
 
 export interface GlassSheetProps {
@@ -193,7 +194,7 @@ export function GlassSheet({
       <GlassOverlay>
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.stage}>
+          style={[styles.stage, webModalFrame]}>
           <Animated.View
             pointerEvents="none"
             style={[StyleSheet.absoluteFill, styles.scrim, scrimStyle]}
@@ -209,7 +210,7 @@ export function GlassSheet({
           <Animated.View
             testID={testID}
             onLayout={onLayout}
-            style={[styles.sheet, { maxHeight: windowHeight * maxHeightRatio }, sheetStyle]}>
+            style={[styles.sheet, { maxHeight: Platform.OS === 'web' ? `${maxHeightRatio * 100}%` : windowHeight * maxHeightRatio }, sheetStyle]}>
             <GlassSurface
               tone="light"
               radius={Theme.radii.xxl}
@@ -283,13 +284,6 @@ const styles = StyleSheet.create({
   },
   sheet: {
     backgroundColor: 'transparent',
-    ...(Platform.OS === 'web'
-      ? {
-          width: '100%',
-          maxWidth: 430,
-          alignSelf: 'center',
-        }
-      : null),
   },
   // Lets the pane shrink to the sheet's max height so the scroll area, not the pane, gives way.
   material: {

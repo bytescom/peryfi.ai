@@ -146,8 +146,8 @@ export function OnboardingScreen() {
     try {
       if (!supabase) {
         Alert.alert(
-          'Supabase Not Configured',
-          'Please ensure cloud backend is configured to sign in with Google.'
+          'Google sign-in unavailable',
+          'This version is missing sign-in settings. Please contact support for an updated version.'
         );
         setSaving(false);
         return;

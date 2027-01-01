@@ -73,7 +73,7 @@ function emitLevel(level: number): void {
   voiceLevelHandler?.(Math.max(0, Math.min(1, level)));
 }
 
-function detectAutoVoiceLanguage(): string {
+export function getDeviceVoiceLanguage(): string {
   let raw = '';
   try {
     if (typeof navigator !== 'undefined' && typeof navigator.language === 'string') {
@@ -98,7 +98,7 @@ function detectAutoVoiceLanguage(): string {
 }
 
 function resolveConcreteLanguage(lang: string): string {
-  return lang === 'auto' ? detectAutoVoiceLanguage() : lang;
+  return lang === 'auto' ? getDeviceVoiceLanguage() : lang;
 }
 
 function kindFromProposal(proposal: AgentMoneyProposal): LiveActionVisualKind {
@@ -147,6 +147,7 @@ interface VoiceAgentState {
   liveOpen: boolean;
   phase: VoiceMascotState;
   language: string;
+  detectedLanguage: string | null;
   voiceModel: string;
   userCaption: string;
   assistantCaption: string;
@@ -264,6 +265,7 @@ export const useVoiceAgentStore = create<VoiceAgentState>((set, get) => {
     const result = await planAgentTurn(text, {
       mode: aiChat.mode,
       history: activeThread?.messages ?? [],
+      model: aiChat.selectedModel,
     });
 
     if (get().sessionId !== expectedSession || !get().liveOpen) return;
@@ -467,7 +469,8 @@ export const useVoiceAgentStore = create<VoiceAgentState>((set, get) => {
     chatSheetOpen: false,
     liveOpen: false,
     phase: 'idle',
-    language: detectAutoVoiceLanguage(),
+    language: 'auto',
+    detectedLanguage: null,
     voiceModel: DEFAULT_VOICE_MODEL,
     userCaption: '',
     assistantCaption: '',
@@ -498,8 +501,7 @@ export const useVoiceAgentStore = create<VoiceAgentState>((set, get) => {
 
     startLiveSession: () => {
       const nextSession = get().sessionId + 1;
-      const autoLang = detectAutoVoiceLanguage();
-      const greeting = getGreetingForLanguage(autoLang);
+      const greeting = getGreetingForLanguage(resolveConcreteLanguage(get().language));
       pendingLiveAssistantText = '';
       lastLiveUserText = '';
 
@@ -510,7 +512,7 @@ export const useVoiceAgentStore = create<VoiceAgentState>((set, get) => {
         chatSheetOpen: false,
         liveOpen: true,
         phase: 'entering',
-        language: autoLang,
+        detectedLanguage: null,
         userCaption: '',
         assistantCaption: greeting,
         statusNote: null,
@@ -542,12 +544,16 @@ export const useVoiceAgentStore = create<VoiceAgentState>((set, get) => {
           if (connectionGeneration !== generation || !get().liveOpen) return;
           set({ userCaption: text });
         },
-        onTranscriptFinal: (text: string) => {
+        onTranscriptFinal: (text: string, detected?: string) => {
           if (connectionGeneration !== generation || !get().liveOpen) return;
           const clean = text.trim();
           if (!clean) return;
           lastLiveUserText = clean;
-          set({ userCaption: clean });
+          set({
+            userCaption: clean,
+            detectedLanguage: get().language === 'auto' && detected && detected !== 'auto'
+              ? detected : null,
+          });
 
           // Handle voice confirmation/cancellation locally even during live STT
           const pending = get().pendingProposal;
@@ -655,8 +661,6 @@ export const useVoiceAgentStore = create<VoiceAgentState>((set, get) => {
           return;
         }
 
-        set({ backendMode: mode });
-
         if (mode === 'sarvam_live') {
           const fullSnapshot = await buildFullFinanceContextSnapshot();
           if (connectionGeneration !== generation) return;
@@ -665,16 +669,13 @@ export const useVoiceAgentStore = create<VoiceAgentState>((set, get) => {
             return;
           }
           voiceEngine.sendSessionStart(get().language, fullSnapshot, get().voiceModel);
-          set({ phase: 'listening', assistantCaption: greeting });
+          set({ backendMode: mode, phase: 'listening', assistantCaption: greeting });
           if (!get().isPaused) {
             beginLiveListening(nextSession);
           }
         } else {
-          // Let the full-screen obsidian portal bloom open before speaking the local greeting.
-          setTimeout(() => {
-            if (get().sessionId !== nextSession || !get().liveOpen) return;
-            void speakThenListen(greeting, nextSession);
-          }, 320);
+          set({ backendMode: mode });
+          beginLocalListening(nextSession);
         }
       })();
     },
@@ -855,10 +856,11 @@ export const useVoiceAgentStore = create<VoiceAgentState>((set, get) => {
     },
 
     setLanguage: (lang) => {
+      if (lang === get().language || !SUPPORTED_VOICE_LANGUAGES.some((l) => l.code === lang)) return;
       haptics.selection();
-      const nextSession = get().sessionId + 1;
+      // Reconfiguring STT must not invalidate an in-flight connection or response.
       const isLive = get().backendMode === 'sarvam_live' && voiceEngine.isLiveConnected();
-      set({ language: lang, sessionId: nextSession });
+      set({ language: lang, detectedLanguage: null });
 
       if (isLive) {
         voiceEngine.sendLanguageConfig(lang, get().voiceModel);
@@ -869,7 +871,9 @@ export const useVoiceAgentStore = create<VoiceAgentState>((set, get) => {
         get().liveOpen &&
         !get().isPaused &&
         (get().phase === 'listening' || get().phase === 'confirming');
-      if (wasListening) {
+      if (wasListening && get().backendMode === 'local_fallback') {
+        const nextSession = get().sessionId + 1;
+        set({ sessionId: nextSession });
         beginLocalListening(nextSession);
       }
     },
@@ -894,7 +898,7 @@ export const useVoiceAgentStore = create<VoiceAgentState>((set, get) => {
       voiceEngine.setMuted(nextMuted);
       set({ isMuted: nextMuted });
 
-      if (!get().liveOpen || get().isPaused) return;
+      if (!get().liveOpen || get().isPaused || get().backendMode === 'connecting') return;
       if (get().backendMode === 'sarvam_live' && voiceEngine.isLiveConnected()) {
         // Live PCM stream stays open and gates frames internally on muted flag.
         return;
@@ -913,6 +917,10 @@ export const useVoiceAgentStore = create<VoiceAgentState>((set, get) => {
       const nextPaused = !get().isPaused;
       haptics.selection();
       voiceEngine.setPaused(nextPaused);
+      if (get().backendMode === 'connecting') {
+        set({ isPaused: nextPaused });
+        return;
+      }
       const nextSession = get().sessionId + 1;
 
       if (nextPaused) {

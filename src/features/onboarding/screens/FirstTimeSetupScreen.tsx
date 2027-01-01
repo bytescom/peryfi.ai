@@ -11,6 +11,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { webModalFrame } from '@/components/glass/webFrame';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
@@ -429,7 +430,7 @@ export function FirstTimeSetupScreen() {
         animationType="slide"
         transparent
         onRequestClose={() => setCurrencyPickerVisible(false)}>
-        <View style={styles.modalBackdrop}>
+        <View style={[styles.modalBackdrop, webModalFrame]}>
           <GlassSurface
             tone="light"
             depth="thick"
@@ -529,7 +530,7 @@ export function FirstTimeSetupScreen() {
         animationType="slide"
         transparent
         onRequestClose={() => setTypePickerVisible(false)}>
-        <View style={styles.modalBackdrop}>
+        <View style={[styles.modalBackdrop, webModalFrame]}>
           <GlassSurface
             tone="light"
             depth="thick"

@@ -88,7 +88,7 @@ function TabSlotView({
   const circleSize = compact ? 42 : 46;
   const iconSize = compact ? 18 : 20;
   const activeW = compact ? slot.activeWidth - 8 : slot.activeWidth;
-  const labelW = compact ? slot.labelWidth - 6 : slot.labelWidth;
+  const labelW = slot.labelWidth;
 
   // The slot's width is what drives the layout: it grows from a circle into a pill and
   // flexbox pushes the neighbours along, so nothing ever overlaps.
@@ -133,7 +133,7 @@ function TabSlotView({
             style={[styles.labelClip, labelStyle]}
             accessibilityElementsHidden={!focused}
             importantForAccessibility={focused ? 'auto' : 'no-hide-descendants'}>
-            <Text numberOfLines={1} style={styles.tabLabel}>
+            <Text numberOfLines={1} style={[styles.tabLabel, { minWidth: labelW }]}>
               {slot.title}
             </Text>
           </Animated.View>
@@ -302,7 +302,7 @@ export function TabBar({ state, navigation, descriptors, emitter, navigateToTab 
   const router = useRouter();
   const { width } = useWindowDimensions();
   const motion = useMotionAllowed();
-  const { tier, blurTarget } = useGlass();
+  const { tier } = useGlass();
   const bottom = Math.max(insets.bottom, 12) + 4;
   const compact = width < 380;
   const scrimHeight = bottom + BAR_HEIGHT + 24;
@@ -387,8 +387,6 @@ export function TabBar({ state, navigation, descriptors, emitter, navigateToTab 
           pointerEvents="none"
           tint="light"
           intensity={36}
-          blurMethod="dimezisBlurViewSdk31Plus"
-          blurTarget={blurTarget ?? undefined}
           style={[styles.lowerBlurNative, { height: lowerBlurHeight }]}
         />
       ) : null}

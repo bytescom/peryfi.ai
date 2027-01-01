@@ -15,6 +15,7 @@ import * as Linking from 'expo-linking';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, LogBox, Platform, StatusBar, StyleSheet, View } from 'react-native';
+import { webFrame, webFrameInsets } from '@/components/glass/webFrame';
 import Toast from 'react-native-toast-message';
 import { hasPendingWebOAuthCallback, setSessionFromUrl } from '../lib/supabase';
 import { useAuthStore } from '../stores/authStore';
@@ -389,8 +390,7 @@ function RootLayout() {
       {/* RN 0.88 removed StatusBar's `backgroundColor`/`translucent` JS props; the Android
           equivalents are applied natively from app.json `androidStatusBar` at prebuild. */}
       <StatusBar barStyle="dark-content" />
-      {/* Every frosted surface samples the backdrop from this one blur target. Popups and
-          toasts stay outside it so they render crisp above the glass. */}
+      {/* Keep Android glass controls outside any ancestor blur target. */}
       <GlassProvider>
       <AppLockGate initialLocked={initialLocked}>
       <NavigationAuthGuard>
@@ -482,17 +482,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     width: '100%',
     height: '100%',
-    paddingVertical: 20,
-    paddingHorizontal: 16,
+    ...webFrameInsets,
   },
   webMobileFrame: {
+    ...webFrame,
     width: '100%',
-    maxWidth: 430, // Authentic mobile width
     height: '100%',
-    maxHeight: 900,
     backgroundColor: Theme.colors.background,
-    overflow: 'hidden',
-    borderRadius: 38,
     borderWidth: 1,
     borderColor: withAlpha(Theme.colors.white, 0.15),
     ...Theme.shadowStyles.popover,

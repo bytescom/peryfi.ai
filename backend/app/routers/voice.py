@@ -16,6 +16,7 @@ from ..auth import AuthenticatedUser, verify_supabase_token
 from ..config import settings
 from ..services.sarvam_client import (
     SarvamRealtimeSTT,
+    normalize_stt_language,
     split_complete_sentences,
     stream_tts_ws,
 )
@@ -230,7 +231,6 @@ async def voice_websocket(
         active_turn_task = asyncio.create_task(run_voice_turn(user_text, turn_language))
 
     async def _run_stt_reader(client: SarvamRealtimeSTT) -> None:
-        nonlocal active_language
         try:
             async for event in client.events():
                 ev_name = event.get("event")
@@ -241,16 +241,15 @@ async def voice_websocket(
                     await safe_send({"type": "vad", "state": "speech_end"})
                 elif ev_name == "transcript.partial":
                     text = str(event.get("text") or "")
-                    lang = str(event.get("language") or active_language)
+                    lang = active_language if active_language != "auto" else str(event.get("language") or "auto")
                     if text:
                         await safe_send(
                             {"type": "transcript.partial", "text": text, "language": lang}
                         )
                 elif ev_name == "transcript.final":
                     text = str(event.get("text") or "").strip()
-                    lang = str(event.get("language") or active_language)
-                    if lang:
-                        active_language = lang
+                    # A detected language belongs to this turn, never the next one.
+                    lang = active_language if active_language != "auto" else str(event.get("language") or "auto")
                     if text:
                         await safe_send(
                             {"type": "transcript.final", "text": text, "language": lang}
@@ -347,7 +346,7 @@ async def voice_websocket(
                     finance_context = payload["finance_context"]
                 lang = payload.get("language")
                 if isinstance(lang, str) and lang.strip():
-                    active_language = lang.strip()
+                    active_language = normalize_stt_language(lang)
                     if stt is not None and stt.is_connected:
                         await stt.update_language(active_language)
                 requested_model = payload.get("model")
@@ -357,7 +356,7 @@ async def voice_websocket(
             elif msg_type == "config":
                 lang = payload.get("language")
                 if isinstance(lang, str) and lang.strip():
-                    active_language = lang.strip()
+                    active_language = normalize_stt_language(lang)
                     if stt is not None and stt.is_connected:
                         await stt.update_language(active_language)
                 requested_model = payload.get("model")
@@ -398,8 +397,6 @@ async def voice_websocket(
                     finance_context = payload["finance_context"]
                 lang = payload.get("language")
                 turn_lang = lang.strip() if isinstance(lang, str) and lang.strip() else active_language
-                if isinstance(lang, str) and lang.strip():
-                    active_language = turn_lang
                 requested_model = payload.get("model")
                 if isinstance(requested_model, str) and requested_model.strip():
                     active_model = resolve_model_id(requested_model, "voice")

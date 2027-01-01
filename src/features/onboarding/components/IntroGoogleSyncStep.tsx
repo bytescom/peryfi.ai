@@ -9,7 +9,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Cloud, KeyRound, ShieldCheck, Smartphone } from 'lucide-react-native';
+import { ChevronDown, ChevronUp, Cloud, KeyRound, ShieldCheck, Smartphone } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Theme, withAlpha } from '@/constants/theme';
@@ -66,7 +66,7 @@ interface IntroGoogleSyncStepProps {
   onCloseReplay?: () => void;
 }
 
-/** Step 3 — Liquid Glass Google Sign-In screen with 2+1 light/dark bento grid. */
+/** Step 3 — Sign-in and device sync. */
 export function IntroGoogleSyncStep({
   onContinueWithGoogle,
   onDevCredentialsLogin,
@@ -80,6 +80,7 @@ export function IntroGoogleSyncStep({
   const insets = useSafeAreaInsets();
 
   // Web localhost dev-only test account form state (never rendered on Android/iOS, deployed domains, or prod builds)
+  const [showLogin, setShowLogin] = useState(false);
   const [credEmail, setCredEmail] = useState(() =>
     readSavedDevCredential(DEV_EMAIL_STORAGE_KEY, ALLOWED_DEV_TEST_EMAIL)
   );
@@ -135,37 +136,28 @@ export function IntroGoogleSyncStep({
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}>
         <View style={styles.topSection}>
-          {/* Emblem rendered cleanly directly over AmbientGlow with NO background card */}
-          <Image
-            source={PERYFI_ICON}
-            style={styles.emblemIcon}
-            resizeMode="contain"
-            accessibilityLabel="peryfi.ai app icon"
-          />
-
-          {/* Headline & subtitle */}
-          <Text style={styles.title} accessibilityRole="header">
-            Your money, safely synced
-          </Text>
-          <Text style={styles.subtitle}>
-            Sign in with Google to back up your ledger securely and sync across devices.
-          </Text>
-
-          {/* Minimal borderless trust lines with tiny inline icons */}
-          <View style={styles.featureList}>
-            <View style={styles.featureRow}>
-              <Smartphone size={15} color={Theme.colors.primary} strokeWidth={2.1} />
-              <Text style={styles.featureText}>Local ledger with cloud sync</Text>
+          <View
+            style={[styles.orbit, showLogin && styles.hiddenOrbit]}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants">
+            <View style={styles.innerOrbit} />
+            <Image source={PERYFI_ICON} style={styles.emblemIcon} resizeMode="contain" />
+            <View style={[styles.satellite, styles.phone]}>
+              <Smartphone size={21} color={Theme.colors.primary} />
             </View>
-            <View style={styles.featureRow}>
-              <Cloud size={15} color={Theme.colors.primary} strokeWidth={2.1} />
-              <Text style={styles.featureText}>Automatic encrypted cloud backup</Text>
+            <View style={[styles.satellite, styles.cloud]}>
+              <Cloud size={23} color={Theme.colors.primary} />
             </View>
-            <View style={styles.featureRow}>
-              <ShieldCheck size={15} color={Theme.colors.primary} strokeWidth={2.1} />
-              <Text style={styles.featureText}>Private by design · Zero ads</Text>
+            <View style={[styles.satellite, styles.shield]}>
+              <ShieldCheck size={22} color={Theme.colors.white} />
             </View>
           </View>
+          <Text style={styles.title} accessibilityRole="header">
+            Pick up where you left off
+          </Text>
+          <Text style={styles.subtitle}>
+            Sign in with Google to back up your transactions and keep them in sync across devices.
+          </Text>
         </View>
 
         {/* Bottom CTA area inside ScrollView so nothing ever overlaps or clips */}
@@ -198,14 +190,16 @@ export function IntroGoogleSyncStep({
                     elevated
                     interactive
                     style={styles.googleButton}>
-                    {loading ? (
-                      <ActivityIndicator size="small" color={Theme.glass.onBrand} />
-                    ) : (
-                      <View style={styles.googleBadge}>
-                        <GoogleIcon size={18} />
-                      </View>
-                    )}
-                    <Text style={styles.googleButtonText}>Continue with Google</Text>
+                    <View style={styles.googleInner}>
+                      {loading ? (
+                        <ActivityIndicator size="small" color={Theme.glass.onBrand} />
+                      ) : (
+                        <View style={styles.googleBadge}>
+                          <GoogleIcon size={18} />
+                        </View>
+                      )}
+                      <Text style={styles.googleButtonText}>Continue with Google</Text>
+                    </View>
                   </GlassSurface>
                 </PressableScale>
               </View>
@@ -213,78 +207,85 @@ export function IntroGoogleSyncStep({
               {/* Localhost web dev-only test login */}
               {showCredentialsOption ? (
                 <View style={styles.credSection}>
-                  <View style={styles.credDividerRow}>
-                    <View style={styles.credDividerLine} />
-                    <Text style={styles.credDividerText}>OR LOCALHOST TEST LOGIN</Text>
-                    <View style={styles.credDividerLine} />
-                  </View>
+                  <PressableScale
+                    accessibilityRole="button"
+                    accessibilityLabel="Localhost test login"
+                    accessibilityState={{ expanded: showLogin }}
+                    disabled={loading}
+                    onPress={() => setShowLogin(!showLogin)}
+                    style={styles.testToggle}>
+                    <KeyRound size={15} color={Theme.colors.primary} />
+                    <Text style={styles.testLabel}>Localhost test login</Text>
+                    {showLogin ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                  </PressableScale>
+                  {showLogin ? (
+                    <GlassSurface
+                      tone="light"
+                      depth="thin"
+                      mode="static"
+                      radius={Theme.radii.lg}
+                      style={styles.credCard}>
+                      <View style={styles.credInner}>
+                        <TextInput
+                          style={styles.credInput}
+                          placeholder="test@peryfi.app"
+                          placeholderTextColor={Theme.colors.placeholder}
+                          value={credEmail}
+                          onChangeText={(value) => {
+                            setCredEmail(value);
+                            if (credError) setCredError(null);
+                          }}
+                          keyboardType="email-address"
+                          autoCapitalize="none"
+                          autoCorrect={false}
+                          editable={!loading}
+                          accessibilityLabel="Test email"
+                        />
 
-                  <GlassSurface
-                    tone="light"
-                    depth="thin"
-                    mode="static"
-                    radius={Theme.radii.lg}
-                    style={styles.credCard}>
-                    <View style={styles.credInner}>
-                      <TextInput
-                        style={styles.credInput}
-                        placeholder="test@peryfi.app"
-                        placeholderTextColor={Theme.colors.placeholder}
-                        value={credEmail}
-                        onChangeText={(value) => {
-                          setCredEmail(value);
-                          if (credError) setCredError(null);
-                        }}
-                        keyboardType="email-address"
-                        autoCapitalize="none"
-                        autoCorrect={false}
-                        editable={!loading}
-                        accessibilityLabel="Test email"
-                      />
+                        <TextInput
+                          style={styles.credInput}
+                          placeholder={isCloudConfigured ? 'Password' : 'Password (peryfi123)'}
+                          placeholderTextColor={Theme.colors.placeholder}
+                          value={credPassword}
+                          onChangeText={(value) => {
+                            setCredPassword(value);
+                            if (credError) setCredError(null);
+                          }}
+                          secureTextEntry
+                          autoCapitalize="none"
+                          autoCorrect={false}
+                          editable={!loading}
+                          onSubmitEditing={() => {
+                            void handleCredentialsSubmit();
+                          }}
+                          accessibilityLabel="Password"
+                        />
 
-                      <TextInput
-                        style={styles.credInput}
-                        placeholder={isCloudConfigured ? 'Password' : 'Password (peryfi123)'}
-                        placeholderTextColor={Theme.colors.placeholder}
-                        value={credPassword}
-                        onChangeText={(value) => {
-                          setCredPassword(value);
-                          if (credError) setCredError(null);
-                        }}
-                        secureTextEntry
-                        autoCapitalize="none"
-                        autoCorrect={false}
-                        editable={!loading}
-                        onSubmitEditing={() => {
-                          void handleCredentialsSubmit();
-                        }}
-                        accessibilityLabel="Password"
-                      />
+                        {credError ? (
+                          <View style={styles.credErrorBox}>
+                            <Text style={styles.credErrorText}>{credError}</Text>
+                          </View>
+                        ) : null}
 
-                      {credError ? (
-                        <View style={styles.credErrorBox}>
-                          <Text style={styles.credErrorText}>{credError}</Text>
-                        </View>
-                      ) : null}
-
-                      <Button
-                        label="Login with Test Account"
-                        size="sm"
-                        fullWidth
-                        loading={loading}
-                        icon={
-                          <KeyRound
-                            size={Theme.icons.size.md - 4}
-                            color={Theme.colors.white}
-                            strokeWidth={Theme.icons.stroke.strong}
-                          />
-                        }
-                        onPress={() => {
-                          void handleCredentialsSubmit();
-                        }}
-                      />
-                    </View>
-                  </GlassSurface>
+                        <Button
+                          label="Login with Test Account"
+                          size="sm"
+                          fullWidth
+                          loading={loading}
+                          icon={
+                            <KeyRound
+                              size={Theme.icons.size.md - 4}
+                              color={Theme.colors.white}
+                              strokeWidth={Theme.icons.stroke.strong}
+                            />
+                          }
+                          onPress={() => {
+                            void handleCredentialsSubmit();
+                          }}
+                        />
+                      </View>
+                    </GlassSurface>
+                  ) : null}
                 </View>
               ) : null}
 
@@ -331,46 +332,61 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 420,
     alignItems: 'center',
-    paddingTop: 8,
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingVertical: 12,
   },
-  emblemIcon: {
-    width: 64,
-    height: 64,
-    marginBottom: 12,
+  orbit: {
+    width: 218,
+    height: 218,
+    borderRadius: 109,
+    borderWidth: 1,
+    borderColor: withAlpha(Theme.colors.primary, 0.17),
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 30,
   },
+  hiddenOrbit: { display: 'none' },
+  innerOrbit: {
+    position: 'absolute',
+    width: 164,
+    height: 164,
+    borderRadius: 82,
+    borderWidth: 1,
+    borderColor: withAlpha(Theme.colors.white, 0.76),
+    backgroundColor: withAlpha(Theme.colors.white, 0.3),
+  },
+  satellite: {
+    position: 'absolute',
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#F6FCF8',
+    boxShadow: '0 6px 16px rgba(17, 59, 38, 0.12)',
+  },
+  phone: { left: -14, top: 46, transform: [{ rotate: '-12deg' }] },
+  cloud: { right: 3, top: 17 },
+  shield: { right: 14, bottom: 5, backgroundColor: Theme.colors.primary },
+  emblemIcon: { width: 124, height: 124 },
   title: {
     fontFamily: Theme.font.extrabold,
-    fontSize: 27,
-    lineHeight: 33,
-    letterSpacing: -0.65,
+    fontSize: 30,
+    lineHeight: 36,
+    letterSpacing: -0.9,
+    maxWidth: 280,
     color: Theme.colors.text,
     textAlign: 'center',
   },
   subtitle: {
     fontFamily: Theme.font.medium,
-    fontSize: 14.5,
-    lineHeight: 21,
+    fontSize: 15,
+    lineHeight: 22,
     color: Theme.colors.muted,
     textAlign: 'center',
-    marginTop: 8,
-    maxWidth: 320,
-    marginBottom: 20,
-  },
-  featureList: {
-    alignItems: 'center',
-    gap: 10,
-    marginTop: 4,
-    marginBottom: 8,
-  },
-  featureRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  featureText: {
-    fontFamily: Theme.font.medium,
-    fontSize: 13.5,
-    color: Theme.colors.textCharcoal,
+    marginTop: 12,
+    maxWidth: 306,
   },
   footerColumn: {
     width: '100%',
@@ -384,6 +400,11 @@ const styles = StyleSheet.create({
   googleButton: {
     width: '100%',
     height: 54,
+    justifyContent: 'center',
+  },
+  googleInner: {
+    position: 'relative',
+    zIndex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -411,21 +432,17 @@ const styles = StyleSheet.create({
     marginTop: 16,
     gap: 10,
   },
-  credDividerRow: {
+  testToggle: {
+    minHeight: 40,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    justifyContent: 'center',
+    gap: 8,
   },
-  credDividerLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: withAlpha(Theme.colors.primaryDeep, 0.14),
-  },
-  credDividerText: {
-    fontFamily: Theme.font.bold,
-    fontSize: 10.5,
-    letterSpacing: 1,
-    color: Theme.colors.muted,
+  testLabel: {
+    fontFamily: Theme.font.semibold,
+    fontSize: 13,
+    color: Theme.colors.primary,
   },
   credCard: {
     width: '100%',

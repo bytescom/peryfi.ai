@@ -66,8 +66,8 @@ const QUICK_SUGGESTIONS = [
   'Check my budget',
 ];
 
-const OPEN_SPRING = { damping: 20, stiffness: 210, mass: 0.85 };
-const EXPAND_SPRING = { damping: 22, stiffness: 190, mass: 0.9 };
+const OPEN_SPRING = { damping: 27, stiffness: 310, mass: 0.85, overshootClamping: true };
+const EXPAND_SPRING = { damping: 28, stiffness: 300, mass: 0.9, overshootClamping: true };
 const CLOSE_DURATION = 220;
 
 /**
@@ -111,6 +111,7 @@ function AccountChatSheet() {
     threads,
     activeThreadId,
     mode,
+    selectedModel,
     setMode,
     startNewChat,
     selectThread,
@@ -121,6 +122,7 @@ function AccountChatSheet() {
       threads: s.threads,
       activeThreadId: s.activeThreadId,
       mode: s.mode,
+      selectedModel: s.selectedModel,
       setMode: s.setMode,
       startNewChat: s.startNewChat,
       selectThread: s.selectThread,
@@ -180,7 +182,7 @@ function AccountChatSheet() {
 
   const backdropOpacity = useSharedValue(0);
   const sheetTranslateY = useSharedValue(halfHeight + 40);
-  const sheetScale = useSharedValue(0.94);
+  const sheetScale = useSharedValue(0.98);
   const sheetHeight = useSharedValue(halfHeight);
   const expandProgress = useSharedValue(0);
   const dragY = useSharedValue(0);
@@ -219,7 +221,7 @@ function AccountChatSheet() {
 
       backdropOpacity.set(0);
       sheetTranslateY.set(halfHeight + 40);
-      sheetScale.set(0.94);
+      sheetScale.set(0.98);
 
       const rafId = requestAnimationFrame(() => {
         backdropOpacity.set(
@@ -243,7 +245,7 @@ function AccountChatSheet() {
     backdropOpacity.set(
       withTiming(0, { duration: 200, easing: Easing.in(Easing.cubic) })
     );
-    sheetScale.set(withTiming(0.96, { duration: CLOSE_DURATION }));
+    sheetScale.set(withTiming(0.98, { duration: CLOSE_DURATION }));
     sheetTranslateY.set(
       withTiming(
         exitDistance,
@@ -275,13 +277,12 @@ function AccountChatSheet() {
     expandProgress.set(withSpring(targetProgress, EXPAND_SPRING));
   }, [isExpanded, halfHeight, fullHeight, chatSheetOpen, motion, sheetHeight, expandProgress, dragY]);
 
-  useEffect(() => {
-    if (!chatSheetOpen) return;
-    const t = setTimeout(() => {
-      scrollRef.current?.scrollToEnd({ animated: motion });
-    }, 90);
-    return () => clearTimeout(t);
-  }, [messages.length, proposal, chatSheetOpen, isExpanded, motion]);
+  // Follow the final viewport size, including the last frames of a collapse.
+  const scrollToLatest = () => {
+    if (chatSheetOpen && messages.length) {
+      scrollRef.current?.scrollToEnd({ animated: false });
+    }
+  };
 
   // Bidirectional grabber/header PanResponder: swipe up -> expand, swipe down -> collapse/close.
   const panResponder = useRef<ReturnType<typeof PanResponder.create> | null>(null);
@@ -304,23 +305,23 @@ function AccountChatSheet() {
         if (!cur.isExpanded) {
           if (g.dy < -42 || g.vy < -0.45) {
             haptics.selection();
+            sheetHeight.set(cur.halfHeight - Math.min(0, dragY.get()));
             dragY.set(0);
             cur.setIsExpanded(true);
             return;
           }
           if (g.dy > 75 || g.vy > 0.55) {
-            dragY.set(0);
             cur.closeChatSheet();
             return;
           }
         } else {
           if (g.dy > 240 || g.vy > 1.25) {
-            dragY.set(0);
             cur.closeChatSheet();
             return;
           }
           if (g.dy > 85 || g.vy > 0.55) {
             haptics.selection();
+            sheetHeight.set(cur.fullHeight - dragY.get());
             dragY.set(0);
             cur.setIsExpanded(false);
             return;
@@ -340,8 +341,9 @@ function AccountChatSheet() {
 
   const sheetOuterStyle = useAnimatedStyle(() => {
     const d = dragY.get();
-    const effectiveHeight = d < 0 ? sheetHeight.get() - d : sheetHeight.get();
-    const effectiveTranslateY = sheetTranslateY.get() + (d > 0 ? d : 0);
+    const resize = d < 0 || isExpanded;
+    const effectiveHeight = resize ? Math.max(0, sheetHeight.get() - d) : sheetHeight.get();
+    const effectiveTranslateY = sheetTranslateY.get() + (resize ? 0 : d);
     return {
       height: effectiveHeight,
       transform: [
@@ -356,6 +358,10 @@ function AccountChatSheet() {
     return {
       borderTopLeftRadius: radius,
       borderTopRightRadius: radius,
+      // Chromium can paint a backdrop-filter beyond an overflow-hidden radius.
+      ...(Platform.OS === 'web'
+        ? { clipPath: `inset(0 round ${radius}px ${radius}px 0 0)` }
+        : {}),
     };
   });
 
@@ -395,6 +401,7 @@ function AccountChatSheet() {
       const result = await planAgentTurn(text, {
         mode,
         history: messages,
+        model: selectedModel,
       });
 
       if (owner !== useAuthStore.getState().user?.id) return;
@@ -536,6 +543,10 @@ function AccountChatSheet() {
                 {/* Messages / Empty State */}
                 <ScrollView
                   ref={scrollRef}
+                  onLayout={scrollToLatest}
+                  onContentSizeChange={() => {
+                    if (chatSheetOpen) scrollRef.current?.scrollToEnd({ animated: motion });
+                  }}
                   style={styles.scroll}
                   contentContainerStyle={[
                     styles.scrollContent,
@@ -615,54 +626,35 @@ function AccountChatSheet() {
                   ) : null}
                 </ScrollView>
 
-                {/* Quick Liquid Glass Tools & Active Connectors Strip */}
-                <View style={styles.quickStripWrap}>
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.quickStripContent}
-                    keyboardShouldPersistTaps="handled">
-                    <Pressable
-                      onPress={() => {
-                        haptics.tap();
-                        setToolsSheetOpen(true);
-                      }}
-                      accessibilityRole="button"
-                      accessibilityLabel="Open Tools and Connectors"
-                      style={({ pressed }) => pressed && styles.pressed}>
-                      <GlassSurface
-                        tone="light"
-                        mode="static"
-                        radius={Theme.radii.full}
-                        style={styles.stripPill}>
-                        <View style={[styles.zLayer, styles.stripPillInner]}>
-                          <Plus size={13} color={Theme.colors.primary} strokeWidth={2.5} />
-                          <Text style={styles.stripPillText}>Tools & Connectors</Text>
-                        </View>
-                      </GlassSurface>
-                    </Pressable>
-
-                    {activeConnectors.map((conn) => (
-                      <Pressable
-                        key={conn.id}
-                        onPress={() => void handleSend(conn.actionPrompt)}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Run ${conn.name}`}
-                        style={({ pressed }) => pressed && styles.pressed}>
-                        <GlassSurface
-                          tone="brand"
-                          mode="static"
-                          radius={Theme.radii.full}
-                          style={styles.activeConnPill}>
-                          <View style={[styles.zLayer, styles.stripPillInner]}>
-                            <Check size={11} color={Theme.colors.white} strokeWidth={2.6} />
-                            <Text style={styles.activeConnText}>{conn.name}</Text>
-                          </View>
-                        </GlassSurface>
-                      </Pressable>
-                    ))}
-                  </ScrollView>
-                </View>
+                {activeConnectors.length > 0 ? (
+                  <View style={styles.quickStripWrap}>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.quickStripContent}
+                      keyboardShouldPersistTaps="handled">
+                      {activeConnectors.map((conn) => (
+                        <Pressable
+                          key={conn.id}
+                          onPress={() => void handleSend(conn.actionPrompt)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Run ${conn.name}`}
+                          style={({ pressed }) => pressed && styles.pressed}>
+                          <GlassSurface
+                            tone="brand"
+                            mode="static"
+                            radius={Theme.radii.full}
+                            style={styles.activeConnPill}>
+                            <View style={[styles.zLayer, styles.stripPillInner]}>
+                              <Check size={11} color={Theme.colors.white} strokeWidth={2.6} />
+                              <Text style={styles.activeConnText}>{conn.name}</Text>
+                            </View>
+                          </GlassSurface>
+                        </Pressable>
+                      ))}
+                    </ScrollView>
+                  </View>
+                ) : null}
 
                 {/* Composer */}
                 <View style={[styles.composerOuter, { paddingBottom: Math.max(insets.bottom, 12) + 4 }]}>
@@ -674,7 +666,7 @@ function AccountChatSheet() {
                           setToolsSheetOpen(true);
                         }}
                         accessibilityRole="button"
-                        accessibilityLabel="Open money tools and connectors"
+                        accessibilityLabel="Open Tools and Connectors"
                         style={({ pressed }) => [styles.plusBtn, pressed && styles.pressed]}>
                         <Plus size={18} color={Theme.colors.primary} strokeWidth={2.4} />
                       </Pressable>
@@ -959,10 +951,6 @@ const styles = StyleSheet.create({
     gap: 8,
     alignItems: 'center',
   },
-  stripPill: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-  },
   activeConnPill: {
     paddingHorizontal: 11,
     paddingVertical: 7,
@@ -971,11 +959,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-  },
-  stripPillText: {
-    fontFamily: Theme.font.bold,
-    fontSize: 12,
-    color: Theme.colors.primaryDeep,
   },
   activeConnText: {
     fontFamily: Theme.font.bold,

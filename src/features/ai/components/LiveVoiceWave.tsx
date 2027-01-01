@@ -200,9 +200,8 @@ function ReactiveWaveBar({
   const animStyle = useAnimatedStyle(() => {
     if (isIdleDimmed) {
       return {
-        height: 6,
         opacity: 0.42,
-        transform: [{ scaleY: 1 }],
+        transform: [{ scaleY: 6 / 24 }],
       };
     }
 
@@ -216,9 +215,8 @@ function ReactiveWaveBar({
     const height = Math.max(6, Math.min(54, rawH));
 
     return {
-      height,
       opacity: Math.min(1, 0.58 + scaleWeight * 0.25 + level * 0.25),
-      transform: [{ scaleY: 1 }],
+      transform: [{ scaleY: height / 24 }],
     };
   });
 
@@ -265,7 +263,7 @@ export function LiveVoiceWave({
   const palette = isDimmed ? DIMMED_PALETTE : HORIZON_PALETTES[state];
 
   useEffect(() => {
-    if (!motion) {
+    if (!motion || isDimmed) {
       cancelAnimation(phase);
       phase.set(0);
       return;
@@ -281,7 +279,7 @@ export function LiveVoiceWave({
       )
     );
     return () => cancelAnimation(phase);
-  }, [motion, phase]);
+  }, [motion, phase, isDimmed]);
 
   useEffect(() => {
     if (!motion || !isThinking) {
@@ -566,6 +564,7 @@ const styles = StyleSheet.create({
   },
   waveBar: {
     width: 5.5,
+    height: 24,
     borderRadius: Theme.radii.full,
   },
 });

@@ -13,7 +13,7 @@ The floating round emerald waveform button next to the 3-tab glass pill drives b
 - **Weather-style Expansion:** Opens at half height (`min(containerHeight * 0.58, 500)`) and smoothly springs to full screen (corner radius `28 → 0`, animated top safe-area inset) when focusing the input, sending a message, tapping a suggestion, swiping up, or tapping expand (`Maximize2` / `Minimize2`).
 - **Header:** Tapping `peryfi.ai ⌄` opens **`AssistantModeHistorySheet`** (focus modes, **Sarvam Token Factory Model** picker with live status badge, start new chat, recent threads).
 - **Tools & Connectors (`src/features/ai/components/ToolsConnectorsSheet.tsx`):**
-  - Opened via the `+` button in the composer or the `+ Tools & Connectors` Liquid Glass strip above it.
+  - Opened with the + button in the chat composer.
   - **Money Tools (8):** All Spending (`/insights`), Calendar (`/calendar`), Subscriptions (`/subscriptions`), Goals (`/goals`), Scheduled (`/scheduled`), Loans (`/loans`), Accounts (`/accounts`), Categories (`/categories`), plus `Log a new transaction` (`/transactions/new`).
   - **Connectors (6):** `Gmail` (`gmail`), `Google Calendar` (`google_calendar`), `Google Drive` (`google_drive`), `SMS & UPI Alerts` (`sms_upi`), `Bank Statement` (`bank_statement`), and `WhatsApp Receipts` (`whatsapp_receipts`) — managed by `useAiConnectorsStore`, persisted on web `localStorage`.
 - **Full-Screen View:** Also accessible at `/ai` (`src/features/ai/screens/AIScreen.tsx`), wired to the same `ToolsConnectorsSheet` and `startLiveSession()`.
@@ -26,9 +26,10 @@ Inspired by Google Gemini Live Talk, rendered with pure translucent dark matte `
   - Deep obsidian backdrop (`#050B08`) with no boxy 4-edge rectangular border.
   - Layered bottom-rising luminous emerald-teal aurora plumes that breathe, drift, and bloom upward in real time with `voiceLevel` (shifting smoothly across `listening` crisp mint/emerald, `thinking` cool teal shimmer sweep, `speaking` radiant expanding emerald, `confirming` warm emerald-gold, and dimmed forest when `paused`/`muted`).
   - Centered lower-stage 7-bar reactive waveform pill cluster animated on the UI thread via Reanimated `useAnimatedStyle`, flattening calmly when paused or muted.
-- **Minimal Top Bar:**
-  - Left: pulsing status dot + **`peryfi.ai Live`** pill, subtle **`Sarvam Live`** badge (shown when `backendMode === 'sarvam_live'`), compact language selector pill opening an inline dark popover populated dynamically from **`SUPPORTED_VOICE_LANGUAGES`** (`auto` + Indian languages including `en-IN`, `hi-IN`, `mr-IN`, `ta-IN`, `te-IN`, `bn-IN`, `gu-IN`, `kn-IN`, `ml-IN`, `pa-IN`, `en-US`), and a compact **Model selector pill** (e.g. `105B Live`, `105B`, `DeepSeek`, `GLM 5.3`, `Gemma 4`, `Qwen 3.8`, `Kimi K3.1`) opening a mutually exclusive inline dark matte popover listing all 10 Sarvam Token Factory V2 models.
-  - Right: **Captions (`CC`)** toggle button (`toggleCaptions`).
+- **Live Voice menu**
+  - Auto detect sends `auto` to Sarvam Realtime STT. Each final transcript supplies the response language for that turn. A manual selection stays in effect across calls until changed or the app restarts.
+  - Browser fallback uses the device locale or the manual selection. It cannot identify a new spoken language automatically.
+  - Voice options contains captions, Type instead and the model list when connected to Sarvam.
 - **Airy Center Stage:**
   - Displays calm state subtitles (`"Listening..."`, `"Thinking..."`, `"Paused"`, `"Mic muted"`, `"Say 'Confirm' or 'Cancel'"`, `"Tap anywhere or speak to interrupt"`).
   - Smoothly stacks **`LiveActionCards`** in the center/upper-center when actions execute or await confirmation.
@@ -39,12 +40,8 @@ Inspired by Google Gemini Live Talk, rendered with pure translucent dark matte `
   - Prominent **Confirm / Cancel** pill buttons plus a subtle `"Or say 'Confirm' / 'Cancel'"` voice hint before any money mutation.
   - Collapsed completed/cancelled chips with checkmark/X icons and direct route shortcuts.
 - **Lower-Third Captions (`WordBlurCaption.tsx`):** Hidden cleanly when `!captionsVisible`. Tap captions (or speaking stage) to barge in and interrupt speech immediately.
-- **Inline Quick-Type Bar:** Toggled by the Keyboard button in the dock; lets users type directly into `submitUtterance(draft, navigateRoute)` inside Live Voice.
-- **4-Button Bottom Control Dock:**
-  1. **Pause / Resume** (`togglePause`) — pauses mic streaming and TTS without closing the portal.
-  2. **Mute / Unmute Mic** (`toggleMute`) — mutes/unmutes microphone input.
-  3. **Type / Keyboard** — toggles the inline quick-type bar.
-  4. **End Live** (`exitLiveSession`) — crimson-tinted dark circle with crisp white `X` (swipe-down also exits).
+- **Type instead** opens a text field from Voice options or the microphone error message.
+- **Bottom controls** include Pause or Resume, Mute or Unmute, and End Live. Swiping down also exits.
 - **Centered Issue Notice:** Mic/network errors render centered with **`Try again`**, **`Type instead`**, and **`Exit`** actions.
 
 ## Sarvam Token Factory V2 Model Catalog (`GET /api/v1/models`)
@@ -73,7 +70,7 @@ All 10 LLM models are frozen 1:1 between `backend/app/services/sarvam_models.py`
 ### In-App Model Pickers
 
 - **Chat Sheet (`src/features/ai/components/AssistantSheets.tsx`):** `AssistantModeHistorySheet` refreshes the model catalog once per open via `useAiChatStore.refreshAvailableModels()`, displays an emerald **`Sarvam Cloud Live`** badge when `sarvamConfigured === true` or a warm neutral **`Local Fallback · Add SARVAM_API_KEY in backend/.env`** badge otherwise, and lists all 10 models with provider, category pill, context window, description, and emerald check circle bound to `selectedModel`.
-- **Live Voice Portal (`src/features/ai/components/VoiceAgentOverlay.tsx`):** Pure translucent dark matte Model selector pill in the minimal top bar next to the language pill (displaying short labels such as `105B Live`, `105B`, `DeepSeek`, `GLM 5.3`, `Gemma 4`, `Qwen 3.8`, `Kimi K3.1`). Tapping opens a mutually exclusive inline dark matte popover listing all `availableModels` bound to `useVoiceAgentStore.voiceModel` (sending live WS config updates when in `sarvam_live` mode).
+- **Live Voice** lists available models under Voice options when connected. Selecting a model sends a config update over the current WebSocket.
 
 ## Environment Files & Offline Fallback (`.env`, `.env.local`, `backend/.env`)
 

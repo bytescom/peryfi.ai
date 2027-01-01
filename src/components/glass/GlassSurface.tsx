@@ -115,7 +115,7 @@ export function GlassSurface({
   children,
   ...rest
 }: GlassSurfaceProps) {
-  const { tier, blurTarget } = useGlass();
+  const { tier } = useGlass();
   const inOverlay = useContext(InOverlayContext);
 
   const isLiquid = tier === 'liquid' && mode === 'backdrop';
@@ -181,8 +181,6 @@ export function GlassSurface({
           <BlurView
             tint={isDark ? 'dark' : 'light'}
             intensity={BLUR[depth]}
-            blurMethod="dimezisBlurViewSdk31Plus"
-            blurTarget={blurTarget ?? undefined}
             style={[StyleSheet.absoluteFill, materialStyle]}
           />
         ) : null}

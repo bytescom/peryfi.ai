@@ -68,7 +68,7 @@ export interface AgentStepEvent {
 export interface LiveBackendCallbacks {
   onVad?: (state: 'speech_start' | 'speech_end') => void;
   onTranscriptPartial?: (text: string) => void;
-  onTranscriptFinal?: (text: string) => void;
+  onTranscriptFinal?: (text: string, language?: string) => void;
   onAgentThinking?: () => void;
   onAgentStep?: (step: AgentStepEvent) => void;
   onToolCall?: (name: string, args: Record<string, unknown>) => void;
@@ -229,7 +229,7 @@ class VoiceEngine {
   async connectLiveBackend(callbacks: LiveBackendCallbacks): Promise<VoiceBackendMode> {
     this.disconnectBackend();
 
-    if (Platform.OS !== 'web' || typeof WebSocket === 'undefined' || !isAiBackendAvailable()) {
+    if (typeof WebSocket === 'undefined' || !isAiBackendAvailable()) {
       return 'local_fallback';
     }
 
@@ -382,7 +382,7 @@ class VoiceEngine {
       }
       case 'transcript.final': {
         const text = typeof msg.text === 'string' ? msg.text : String(msg.transcript ?? '');
-        if (text) callbacks.onTranscriptFinal?.(text);
+        if (text) callbacks.onTranscriptFinal?.(text, typeof msg.language === 'string' ? msg.language : undefined);
         break;
       }
       case 'agent.thinking': {
@@ -601,12 +601,16 @@ class VoiceEngine {
       return false;
     }
 
+    if (Platform.OS !== 'web') {
+      onError?.('Microphone streaming is unavailable in this build.');
+      return false;
+    }
+
     if (
-      Platform.OS !== 'web' ||
       typeof navigator === 'undefined' ||
       !navigator.mediaDevices?.getUserMedia
     ) {
-      onError?.('Browser microphone capture unavailable. Tap the keyboard icon to type.');
+      onError?.('Browser microphone capture unavailable.');
       return false;
     }
 
@@ -719,7 +723,7 @@ class VoiceEngine {
       zeroGain.connect(ctx.destination);
       return true;
     } catch {
-      onError?.('Microphone permission denied. Tap the keyboard icon to type.');
+      onError?.('Microphone permission denied.');
       return false;
     }
   }
@@ -1024,26 +1028,26 @@ class VoiceEngine {
     }, 65);
   }
 
-  private async startWebMicMeter(onLevel: (level: number) => void): Promise<void> {
+  private async startWebMicMeter(rec: SpeechRecognitionLike, onLevel: (level: number) => void): Promise<void> {
     if (
       Platform.OS !== 'web' ||
       typeof navigator === 'undefined' ||
       !navigator.mediaDevices?.getUserMedia
     ) {
-      this.startSimulatedLevel(onLevel, 0.42, 0.24);
+      onLevel(0);
       return;
     }
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (!this.active || this.muted || this.paused) {
+      if (this.recognition !== rec || !this.active || this.muted || this.paused) {
         stream.getTracks().forEach((t) => t.stop());
         return;
       }
       this.meterMediaStream = stream;
       const AudioCtx = getAudioContextCtor();
       if (!AudioCtx) {
-        this.startSimulatedLevel(onLevel, 0.42, 0.24);
+        this.stopMicMeter();
         return;
       }
 
@@ -1071,7 +1075,7 @@ class VoiceEngine {
       };
       sample();
     } catch {
-      this.startSimulatedLevel(onLevel, 0.35, 0.2);
+      if (this.recognition === rec) this.stopMicMeter();
     }
   }
 
@@ -1088,15 +1092,14 @@ class VoiceEngine {
     if (!SpeechCtor) {
       callbacks.onError(
         Platform.OS === 'web'
-          ? 'Browser voice capture unavailable. Tap the keyboard icon to type.'
-          : 'Live mic STT requires a native dev build. Tap the keyboard icon to talk.'
+          ? 'Browser voice capture unavailable.'
+          : 'Speech recognition is unavailable in this build.'
       );
-      this.startSimulatedLevel(callbacks.onLevel, 0.32, 0.18);
+      callbacks.onLevel(0);
       return false;
     }
 
     callbacks.onError(null);
-    void this.startWebMicMeter(callbacks.onLevel);
 
     try {
       const rec = new SpeechCtor();
@@ -1132,11 +1135,16 @@ class VoiceEngine {
 
       rec.onerror = (event) => {
         if (!this.active) return;
+        this.stopListeningOnly();
+        callbacks.onLevel(0);
         if (event.error === 'no-speech' || event.error === 'aborted') {
+          callbacks.onError('No speech heard. Try again when ready.');
           return;
         }
         if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-          callbacks.onError('Microphone permission denied. Tap the keyboard icon to type.');
+          callbacks.onError('Microphone permission denied.');
+        } else if (event.error === 'network') {
+          callbacks.onError('Could not connect to the browser speech service.');
         } else {
           callbacks.onError(`Mic issue (${event.error}). Please try again.`);
         }
@@ -1145,14 +1153,19 @@ class VoiceEngine {
       rec.onend = () => {
         if (this.recognition === rec) {
           this.recognition = null;
+          this.stopMicMeter();
+          callbacks.onLevel(0);
+          if (!committed) callbacks.onError('Speech recognition stopped. Try again when ready.');
         }
       };
 
       this.recognition = rec;
       rec.start();
+      void this.startWebMicMeter(rec, callbacks.onLevel);
       return true;
     } catch {
-      callbacks.onError('Could not start microphone. Tap the keyboard icon to type.');
+      this.stopListeningOnly();
+      callbacks.onError('Could not start microphone.');
       return false;
     }
   }

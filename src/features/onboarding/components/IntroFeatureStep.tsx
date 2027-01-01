@@ -7,6 +7,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import Svg, { Circle, Rect } from 'react-native-svg';
 import Animated, {
   cancelAnimation,
   useAnimatedStyle,
@@ -42,7 +43,9 @@ interface Feature {
   key: FeatureKey;
   label: string;
   icon: IconComponent;
-  eyebrow: string;
+  metric: string;
+  amount: string;
+  progress?: number;
   headline: string;
   subtext: string;
 }
@@ -52,27 +55,63 @@ const FEATURES: Feature[] = [
     key: 'track',
     label: 'Track',
     icon: ArrowLeftRight,
-    eyebrow: 'EFFORTLESS LOGGING',
-    headline: 'Every rupee, clearly logged',
-    subtext: 'Add expenses in seconds and see exactly where your money goes.',
+    metric: 'Spent today',
+    amount: '\u20b9770',
+    headline: 'Where did it go?',
+    subtext: 'Log a purchase by voice or text. See your spending add up as you go.',
   },
   {
     key: 'budget',
     label: 'Budgets',
     icon: Gauge,
-    eyebrow: 'SMART LIMITS',
-    headline: 'Budgets that actually stick',
-    subtext: 'Set calm monthly limits and stay ahead before you overspend.',
+    metric: 'Left this month',
+    amount: '\u20b97,600',
+    progress: 38,
+    headline: 'Stay within budget',
+    subtext: 'Set a monthly limit and see how much you can still spend in each category.',
   },
   {
     key: 'goals',
     label: 'Goals',
     icon: Target,
-    eyebrow: 'STEADY GROWTH',
-    headline: 'Watch your savings grow',
-    subtext: 'Track meaningful milestones and reach targets at your own pace.',
+    metric: 'Emergency fund',
+    amount: '\u20b945,000',
+    progress: 75,
+    headline: 'See your savings grow',
+    subtext: 'Choose a target and watch each deposit bring it a little closer.',
   },
 ];
+
+function Summary({ feature }: { feature: Feature }) {
+  return (
+    <View style={styles.summary}>
+      <View>
+        <Text style={styles.metric}>{feature.metric}</Text>
+        <Text style={styles.amount}>{feature.amount}</Text>
+      </View>
+      {feature.progress ? (
+        <View style={styles.ring}>
+          <Svg width={62} height={62}>
+            <Circle cx={31} cy={31} r={27} stroke="#ffffff30" strokeWidth={5} fill="none" />
+            <Circle
+              cx={31} cy={31} r={27} stroke="#A3E8BD" strokeWidth={5}
+              strokeLinecap="round" fill="none" transform="rotate(-90 31 31)"
+              strokeDasharray={[54 * Math.PI * feature.progress / 100, 54 * Math.PI]}
+            />
+          </Svg>
+          <Text style={styles.ringLabel}>{feature.progress}%</Text>
+        </View>
+      ) : (
+        <Svg width={92} height={54}>
+          {[17, 30, 22, 42, 27, 36, 49].map((h, i) => (
+            <Rect key={i} x={i * 13} y={52 - h} width={8} height={h} rx={4}
+              fill={i === 6 ? '#B8F6C9' : '#75B997'} />
+          ))}
+        </Svg>
+      )}
+    </View>
+  );
+}
 
 function TrackPreview() {
   const rows = [
@@ -107,10 +146,6 @@ function TrackPreview() {
 
   return (
     <View style={styles.cardBody}>
-      <View style={styles.cardHeader}>
-        <Text style={styles.cardLabel}>Today · ₹770 spent</Text>
-      </View>
-
       <View style={styles.rowsList}>
         {rows.map((row, idx) => (
           <View key={row.id}>
@@ -136,7 +171,7 @@ function BudgetsPreview() {
   return (
     <View style={styles.cardBody}>
       <View style={styles.cardHeader}>
-        <Text style={styles.cardLabel}>Monthly Budget</Text>
+        <Text style={styles.cardLabel}>Spent so far</Text>
         <Text style={styles.cardValue}>₹12,400 / ₹20,000</Text>
       </View>
 
@@ -175,13 +210,8 @@ function GoalsPreview() {
   return (
     <View style={styles.cardBody}>
       <View style={styles.cardHeader}>
-        <Text style={styles.cardLabel}>Emergency Fund</Text>
-        <Text style={styles.goalPct}>75%</Text>
-      </View>
-
-      <View style={styles.goalFigures}>
-        <Text style={styles.goalSaved}>₹45,000</Text>
-        <Text style={styles.goalTarget}> of ₹60,000</Text>
+        <Text style={styles.cardLabel}>Savings target</Text>
+        <Text style={styles.cardValue}>{'\u20b960,000'}</Text>
       </View>
 
       <View style={styles.progressTrackLarge}>
@@ -192,7 +222,7 @@ function GoalsPreview() {
         <View style={styles.insightIcon}>
           <Sparkles size={15} color={Theme.colors.primary} strokeWidth={2.2} />
         </View>
-        <Text style={styles.insightText}>On track — ₹3,200 ahead this month</Text>
+        <Text style={styles.insightText}>{'Only \u20b915,000 to go'}</Text>
       </View>
     </View>
   );
@@ -298,7 +328,16 @@ export function IntroFeatureStep({ onComplete }: IntroFeatureStepProps) {
         ]}
         showsVerticalScrollIndicator={false}>
         <View style={styles.column}>
-          {/* Liquid Glass segmented control */}
+          {/* Clean editorial copy */}
+          <Animated.View style={[styles.copyBlock, animatedSlideStyle]}>
+            <Text
+              style={[styles.headline, isCompact && styles.headlineCompact]}
+              accessibilityRole="header">
+              {current.headline}
+            </Text>
+            <Text style={styles.subtext}>{current.subtext}</Text>
+          </Animated.View>
+
           <View style={styles.segmentWrap}>
             <GlassSegmented<FeatureKey>
               value={current.key}
@@ -319,6 +358,7 @@ export function IntroFeatureStep({ onComplete }: IntroFeatureStepProps) {
                 radius={24}
                 elevated
                 style={styles.previewCard}>
+                <Summary feature={current} />
                 {current.key === 'track' ? (
                   <TrackPreview />
                 ) : current.key === 'budget' ? (
@@ -329,17 +369,6 @@ export function IntroFeatureStep({ onComplete }: IntroFeatureStepProps) {
               </GlassSurface>
             </Animated.View>
           </View>
-
-          {/* Clean editorial copy */}
-          <Animated.View style={[styles.copyBlock, animatedSlideStyle]}>
-            <Text style={styles.eyebrow}>{current.eyebrow}</Text>
-            <Text
-              style={[styles.headline, isCompact && styles.headlineCompact]}
-              accessibilityRole="header">
-              {current.headline}
-            </Text>
-            <Text style={styles.subtext}>{current.subtext}</Text>
-          </Animated.View>
         </View>
       </ScrollView>
 
@@ -389,21 +418,53 @@ const styles = StyleSheet.create({
   },
   segmentWrap: {
     width: '100%',
-    marginBottom: 24,
+    marginBottom: 16,
   },
   cardWrap: {
     width: '100%',
-    marginBottom: 30,
   },
   previewCard: {
     width: '100%',
-    minHeight: 238,
-    padding: 20,
-    justifyContent: 'center',
+    minHeight: 284,
+    padding: 8,
+  },
+  summary: {
+    position: 'relative',
+    zIndex: 1,
+    backgroundColor: Theme.colors.primaryDeep,
+    borderRadius: 19,
+    paddingHorizontal: 20,
+    height: 94,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  metric: {
+    color: '#C3DDCC',
+    fontFamily: Theme.font.semibold,
+    fontSize: 13,
+  },
+  amount: {
+    color: Theme.colors.white,
+    fontFamily: Theme.font.extrabold,
+    fontSize: 30,
+    letterSpacing: -1,
+  },
+  ring: { alignItems: 'center', justifyContent: 'center' },
+  ringLabel: {
+    position: 'absolute',
+    color: Theme.colors.white,
+    fontFamily: Theme.font.bold,
+    fontSize: 14,
   },
   cardBody: {
-    width: '100%',
-    gap: 16,
+    position: 'relative',
+    zIndex: 1,
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    gap: 14,
   },
   cardHeader: {
     flexDirection: 'row',
@@ -421,34 +482,13 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     color: Theme.colors.text,
   },
-  goalPct: {
-    fontFamily: Theme.font.bold,
-    fontSize: 13.5,
-    color: Theme.colors.primary,
-  },
-  goalFigures: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    marginTop: -6,
-  },
-  goalSaved: {
-    fontFamily: Theme.font.extrabold,
-    fontSize: 28,
-    letterSpacing: -0.6,
-    color: Theme.colors.text,
-  },
-  goalTarget: {
-    fontFamily: Theme.font.medium,
-    fontSize: 14.5,
-    color: Theme.colors.muted,
-  },
   rowsList: {
     width: '100%',
   },
   rowDivider: {
     height: 1,
     backgroundColor: withAlpha(Theme.colors.primaryDeep, 0.08),
-    marginVertical: 11,
+    marginVertical: 8,
   },
   txRow: {
     flexDirection: 'row',
@@ -551,26 +591,19 @@ const styles = StyleSheet.create({
   copyBlock: {
     width: '100%',
     alignItems: 'center',
-    paddingHorizontal: 6,
-  },
-  eyebrow: {
-    fontFamily: Theme.font.bold,
-    fontSize: 11,
-    letterSpacing: 1.2,
-    color: Theme.colors.primary,
-    marginBottom: 8,
+    marginBottom: 22,
   },
   headline: {
     fontFamily: Theme.font.extrabold,
-    fontSize: 26,
-    lineHeight: 33,
+    fontSize: 30,
+    lineHeight: 37,
     letterSpacing: -0.6,
     color: Theme.colors.text,
     textAlign: 'center',
   },
   headlineCompact: {
-    fontSize: 23,
-    lineHeight: 29,
+    fontSize: 26,
+    lineHeight: 32,
   },
   subtext: {
     fontFamily: Theme.font.medium,

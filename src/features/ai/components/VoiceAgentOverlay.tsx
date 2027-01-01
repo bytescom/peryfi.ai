@@ -28,11 +28,9 @@ import { useShallow } from 'zustand/react/shallow';
 import {
   AlertCircle,
   ArrowUp,
-  Captions,
-  CaptionsOff,
+  Ellipsis,
   Check,
   ChevronDown,
-  Cpu,
   Globe,
   Keyboard,
   Mic,
@@ -48,26 +46,14 @@ import { SUPPORTED_VOICE_LANGUAGES } from '@/features/ai/agent/agentEngine';
 import { LiveActionCards } from '@/features/ai/components/LiveActionCards';
 import { LiveVoiceWave } from '@/features/ai/components/LiveVoiceWave';
 import { WordBlurCaption } from '@/features/ai/components/WordBlurCaption';
-import type { SarvamModelCategory, SarvamModelInfo } from '@/lib/aiClient';
+import type { SarvamModelCategory } from '@/lib/aiClient';
 import { useAiChatStore } from '@/stores/aiChatStore';
 import {
+  getDeviceVoiceLanguage,
   registerAgentNavigator,
   registerVoiceLevelHandler,
   useVoiceAgentStore,
 } from '@/stores/voiceAgentStore';
-
-const SHORT_MODEL_LABELS: Record<string, string> = {
-  'sarvam-105b-conversations': '105B Live',
-  'sarvam-105b': '105B',
-  'deepseekv4.1-flash-1017-interactive': 'DeepSeek Live',
-  'deepseekv4.1-flash-1017': 'DeepSeek',
-  'deepseekv4.1-flash-1214': 'DeepSeek 1214',
-  'glm5.3': 'GLM 5.3',
-  'glm5.3-flash': 'GLM Flash',
-  gemma4: 'Gemma 4',
-  'qwen38-27b': 'Qwen 3.8',
-  'kimi-k3.1-pro': 'Kimi K3.1',
-};
 
 const MODEL_CATEGORY_LABELS: Record<SarvamModelCategory, string> = {
   voice: 'Voice',
@@ -76,15 +62,6 @@ const MODEL_CATEGORY_LABELS: Record<SarvamModelCategory, string> = {
   agent: 'Agent',
   vision: 'Vision',
 };
-
-function getShortModelLabel(model: SarvamModelInfo | undefined, fallbackId: string): string {
-  const mapped = SHORT_MODEL_LABELS[model?.id ?? fallbackId];
-  if (mapped) return mapped;
-  if (model?.label) {
-    return model.label.replace(/^Sarvam\s+/i, '');
-  }
-  return fallbackId;
-}
 
 function formatContextWindow(tokens: number): string {
   if (tokens >= 1024) {
@@ -150,17 +127,7 @@ function StatusDot({
   );
 }
 
-/**
- * Full-screen Google Gemini Live-inspired voice talk portal for peryfi.ai:
- * - Deep obsidian canvas with bottom-rising Emerald Horizon aurora & 7-bar reactive wave.
- * - Minimal top bar: live status pill, optional "Sarvam Live" badge, dynamic language
- *   selector popover (`SUPPORTED_VOICE_LANGUAGES`), and captions toggle (CC).
- * - Airy center stage with calm state subtitle & stacked dark frosted-matte action cards.
- * - Lower-third tappable captions (hidden when `!captionsVisible`).
- * - Optional inline quick-type bar toggled via the Keyboard dock button.
- * - 4-button bottom control dock: Pause/Resume, Mute/Unmute, Type, End Live.
- * - Note: Uses pure translucent dark matte Views — never `GlassSurface`.
- */
+/** Live voice keeps the language selector visible and secondary actions in Options. */
 export function VoiceAgentOverlay() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -170,6 +137,7 @@ export function VoiceAgentOverlay() {
     liveOpen,
     phase,
     language,
+    detectedLanguage,
     voiceModel,
     userCaption,
     assistantCaption,
@@ -197,6 +165,7 @@ export function VoiceAgentOverlay() {
       liveOpen: s.liveOpen,
       phase: s.phase,
       language: s.language,
+      detectedLanguage: s.detectedLanguage,
       voiceModel: s.voiceModel,
       userCaption: s.userCaption,
       assistantCaption: s.assistantCaption,
@@ -225,7 +194,7 @@ export function VoiceAgentOverlay() {
 
   const [layout, setLayout] = useState({ width: 390, height: 844 });
   const [langOpen, setLangOpen] = useState(false);
-  const [modelOpen, setModelOpen] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [typeBarOpen, setTypeBarOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const inputRef = useRef<TextInputInstance>(null);
@@ -266,7 +235,7 @@ export function VoiceAgentOverlay() {
     setWasOpen(liveOpen);
     if (!liveOpen) {
       setLangOpen(false);
-      setModelOpen(false);
+      setOptionsOpen(false);
       setTypeBarOpen(false);
       setDraft('');
     }
@@ -279,9 +248,10 @@ export function VoiceAgentOverlay() {
     return () => clearTimeout(t);
   }, [typeBarOpen]);
 
-  // Smooth portal bloom-in entrance
+  // A fast connection can reach listening before the first animation frame.
+  const presenting = liveOpen && phase !== 'exiting';
   useEffect(() => {
-    if (!liveOpen || phase !== 'entering') return;
+    if (!presenting) return;
     dragY.set(0);
 
     if (!motion) {
@@ -293,22 +263,23 @@ export function VoiceAgentOverlay() {
     }
 
     portalOpacity.set(0);
-    portalScale.set(0.95);
-    portalY.set(34);
+    portalScale.set(0.98);
+    portalY.set(18);
     portalRadius.set(34);
 
     const rafId = requestAnimationFrame(() => {
       portalOpacity.set(
-        withTiming(1, { duration: 280, easing: Easing.out(Easing.cubic) })
+        withTiming(1, { duration: 155, easing: Easing.out(Easing.cubic) })
       );
-      portalScale.set(withSpring(1, { damping: 20, stiffness: 175, mass: 0.9 }));
-      portalY.set(withSpring(0, { damping: 20, stiffness: 175, mass: 0.9 }));
+      const settle = { duration: 260, easing: Easing.out(Easing.cubic) };
+      portalScale.set(withTiming(1, settle));
+      portalY.set(withTiming(0, settle));
       portalRadius.set(
         withTiming(0, { duration: 320, easing: Easing.out(Easing.cubic) })
       );
     });
     return () => cancelAnimationFrame(rafId);
-  }, [liveOpen, phase, motion, portalOpacity, portalScale, portalY, portalRadius, dragY]);
+  }, [presenting, motion, portalOpacity, portalScale, portalY, portalRadius, dragY]);
 
   // Smooth contract-out exit
   useEffect(() => {
@@ -383,7 +354,7 @@ export function VoiceAgentOverlay() {
 
   const handleSelectModel = (modelId: string) => {
     setVoiceModel(modelId);
-    setModelOpen(false);
+    setOptionsOpen(false);
   };
 
   const handleSendDraft = () => {
@@ -396,13 +367,13 @@ export function VoiceAgentOverlay() {
   const handleOpenTypeInstead = () => {
     setTypeBarOpen(true);
     setLangOpen(false);
-    setModelOpen(false);
+    setOptionsOpen(false);
   };
 
   const handleStageTap = () => {
-    if (langOpen || modelOpen) {
+    if (langOpen || optionsOpen) {
       setLangOpen(false);
-      setModelOpen(false);
+      setOptionsOpen(false);
       return;
     }
     if (!isPaused && (phase === 'speaking' || phase === 'thinking')) {
@@ -410,15 +381,19 @@ export function VoiceAgentOverlay() {
     }
   };
 
-  const currentLangOption =
-    SUPPORTED_VOICE_LANGUAGES.find((l) => l.code === language) ??
-    SUPPORTED_VOICE_LANGUAGES[0];
-  const currentLangShort =
-    currentLangOption?.shortLabel ||
-    (language === 'auto' ? 'Auto' : language.toUpperCase());
-
-  const currentModelOption = availableModels.find((m) => m.id === voiceModel);
-  const currentModelShort = getShortModelLabel(currentModelOption, voiceModel);
+  const local = backendMode === 'local_fallback';
+  const automatic = language === 'auto';
+  const deviceLanguage = getDeviceVoiceLanguage();
+  const currentLanguage = SUPPORTED_VOICE_LANGUAGES.find((opt) => opt.code === language);
+  const spokenCode = local ? deviceLanguage : detectedLanguage;
+  const spoken = SUPPORTED_VOICE_LANGUAGES.find(
+    (opt) => opt.code.toLowerCase() === spokenCode?.toLowerCase()
+  );
+  const autoLabel = local
+    ? `Device · ${spoken?.shortLabel ?? deviceLanguage}`
+    : spoken ? `Auto · ${spoken.shortLabel}` : 'Auto detect';
+  const languageLabel = automatic ? autoLabel : currentLanguage?.label ?? language;
+  const menuTop = Math.max(insets.top, 14) + 58;
 
   const captionMode: 'listening' | 'speaking' =
     phase === 'speaking' || phase === 'confirming' ? 'speaking' : 'listening';
@@ -428,6 +403,8 @@ export function VoiceAgentOverlay() {
   let stateSubtitle = 'Listening...';
   if (isPaused) {
     stateSubtitle = 'Paused';
+  } else if (micError) {
+    stateSubtitle = typeBarOpen ? 'Type a message below' : 'Voice input stopped';
   } else if (isMuted) {
     stateSubtitle = 'Mic muted';
   } else if (backendMode === 'connecting' && (phase === 'entering' || phase === 'idle')) {
@@ -465,7 +442,7 @@ export function VoiceAgentOverlay() {
           width={layout.width}
           height={layout.height}
           isMuted={isMuted}
-          isPaused={isPaused}
+          isPaused={isPaused || !!micError}
         />
       </View>
 
@@ -473,7 +450,7 @@ export function VoiceAgentOverlay() {
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View
-          {...(langOpen || modelOpen ? {} : panResponder.current?.panHandlers ?? {})}
+          {...(langOpen || optionsOpen ? {} : panResponder.current?.panHandlers ?? {})}
           style={[
             styles.content,
             {
@@ -485,23 +462,18 @@ export function VoiceAgentOverlay() {
           <View style={styles.topBar}>
             <View style={styles.topBarLeft}>
               <View style={styles.brandPill}>
-                <StatusDot phase={phase} isMuted={isMuted} isPaused={isPaused} />
-                <Text style={styles.brandPillText}>peryfi.ai Live</Text>
+                <StatusDot phase={phase} isMuted={isMuted} isPaused={isPaused || !!micError} />
+                <Text style={styles.brandPillText}>Live</Text>
               </View>
-
-              {backendMode === 'sarvam_live' ? (
-                <View style={styles.sarvamBadge}>
-                  <Text style={styles.sarvamBadgeText}>Sarvam Live</Text>
-                </View>
-              ) : null}
 
               <Pressable
                 onPress={() => {
-                  setModelOpen(false);
+                  setOptionsOpen(false);
                   setLangOpen((prev) => !prev);
                 }}
                 accessibilityRole="button"
-                accessibilityLabel={`Voice language ${currentLangOption?.label ?? currentLangShort}`}
+                accessibilityState={{ expanded: langOpen }}
+                accessibilityLabel={`Voice language ${languageLabel}`}
                 style={({ pressed }) => [
                   styles.langPill,
                   langOpen && styles.langPillActive,
@@ -509,51 +481,32 @@ export function VoiceAgentOverlay() {
                 ]}>
                 <Globe size={12.5} color="rgba(232, 245, 238, 0.84)" strokeWidth={2.1} />
                 <Text style={styles.langPillText} numberOfLines={1}>
-                  {currentLangShort}
+                  {languageLabel}
                 </Text>
                 <ChevronDown size={12.5} color="rgba(232, 245, 238, 0.64)" strokeWidth={2.3} />
               </Pressable>
 
-              <Pressable
-                onPress={() => {
-                  setLangOpen(false);
-                  setModelOpen((prev) => !prev);
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={`Voice AI model ${currentModelOption?.label ?? currentModelShort}`}
-                style={({ pressed }) => [
-                  styles.langPill,
-                  modelOpen && styles.langPillActive,
-                  pressed && styles.pressed,
-                ]}>
-                <Cpu size={12.5} color="rgba(232, 245, 238, 0.84)" strokeWidth={2.1} />
-                <Text style={styles.langPillText} numberOfLines={1}>
-                  {currentModelShort}
-                </Text>
-                <ChevronDown size={12.5} color="rgba(232, 245, 238, 0.64)" strokeWidth={2.3} />
-              </Pressable>
             </View>
-
             <Pressable
-              onPress={toggleCaptions}
+              onPress={() => {
+                setLangOpen(false);
+                setOptionsOpen((prev) => !prev);
+              }}
               accessibilityRole="button"
-              accessibilityLabel={captionsVisible ? 'Hide captions' : 'Show captions'}
+              accessibilityLabel="Voice options"
+              accessibilityState={{ expanded: optionsOpen }}
               style={({ pressed }) => [
-                styles.ccButton,
-                captionsVisible && styles.ccButtonActive,
+                styles.optionsButton,
+                optionsOpen && styles.langPillActive,
                 pressed && styles.pressed,
               ]}>
-              {captionsVisible ? (
-                <Captions size={18} color={Theme.colors.growthBright} strokeWidth={2.1} />
-              ) : (
-                <CaptionsOff size={18} color="rgba(232, 245, 238, 0.62)" strokeWidth={2.1} />
-              )}
+              <Ellipsis size={21} color="#E8F5EE" />
             </Pressable>
           </View>
 
           {/* Inline Dark Language Selector Popover */}
           {langOpen ? (
-            <View style={styles.langPopover}>
+            <View style={[styles.langPopover, { top: menuTop }]}>
               <View style={styles.langPopoverHeader}>
                 <Text style={styles.langPopoverTitle}>Spoken language</Text>
                 <Pressable
@@ -568,14 +521,21 @@ export function VoiceAgentOverlay() {
                 style={styles.langScroll}
                 contentContainerStyle={styles.langGrid}
                 showsVerticalScrollIndicator={false}>
+                <Text style={styles.menuHint}>
+                  {local
+                    ? 'Auto detect needs a live connection. Using device speech for this call. You can still choose a language.'
+                    : 'Auto detect follows the language you speak. Choose one below to keep it fixed.'}
+                </Text>
                 {SUPPORTED_VOICE_LANGUAGES.map((opt) => {
                   const selected = opt.code === language;
+                  const label = opt.code === 'auto' && local ? 'Auto (device fallback)' : opt.label;
                   return (
                     <Pressable
                       key={opt.code}
                       onPress={() => handleSelectLanguage(opt.code)}
                       accessibilityRole="button"
-                      accessibilityLabel={`Select ${opt.label}`}
+                      accessibilityLabel={`Select ${label}`}
+                      accessibilityState={{ selected }}
                       style={({ pressed }) => [
                         styles.langOption,
                         selected && styles.langOptionSelected,
@@ -587,7 +547,7 @@ export function VoiceAgentOverlay() {
                           selected && styles.langOptionLabelSelected,
                         ]}
                         numberOfLines={1}>
-                        {opt.label}
+                        {label}
                       </Text>
                       {selected ? (
                         <Check size={14} color={Theme.colors.growthBright} strokeWidth={2.6} />
@@ -599,15 +559,15 @@ export function VoiceAgentOverlay() {
             </View>
           ) : null}
 
-          {/* Inline Dark Model Selector Popover */}
-          {modelOpen ? (
-            <View style={[styles.langPopover, styles.modelPopover]}>
+          {/* Voice options */}
+          {optionsOpen ? (
+            <View style={[styles.langPopover, styles.modelPopover, { top: menuTop }]}>
               <View style={styles.langPopoverHeader}>
-                <Text style={styles.langPopoverTitle}>Sarvam Token Factory Model</Text>
+                <Text style={styles.langPopoverTitle}>Voice options</Text>
                 <Pressable
-                  onPress={() => setModelOpen(false)}
+                  onPress={() => setOptionsOpen(false)}
                   accessibilityRole="button"
-                  accessibilityLabel="Close model picker"
+                  accessibilityLabel="Close voice options"
                   style={styles.langCloseHit}>
                   <X size={15} color="rgba(232, 245, 238, 0.64)" strokeWidth={2.3} />
                 </Pressable>
@@ -616,7 +576,28 @@ export function VoiceAgentOverlay() {
                 style={styles.modelScroll}
                 contentContainerStyle={styles.langGrid}
                 showsVerticalScrollIndicator={false}>
-                {availableModels.map((opt) => {
+                <Pressable
+                  accessibilityRole="switch"
+                  accessibilityLabel="Captions"
+                  accessibilityState={{ checked: captionsVisible }}
+                  onPress={toggleCaptions}
+                  style={styles.langOption}>
+                  <Text style={styles.langOptionLabel}>Captions</Text>
+                  <Text style={styles.langOptionLabelSelected}>{captionsVisible ? 'On' : 'Off'}</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setOptionsOpen(false);
+                    setTypeBarOpen(!typeBarOpen);
+                  }}
+                  style={styles.langOption}>
+                  <Text style={styles.langOptionLabel}>{typeBarOpen ? 'Hide text input' : 'Type instead'}</Text>
+                </Pressable>
+                {availableModels.length > 0 && !local ? (
+                  <Text style={styles.menuHint}>Voice model</Text>
+                ) : null}
+                {!local && availableModels.map((opt) => {
                   const selected = opt.id === voiceModel;
                   const catLabel = MODEL_CATEGORY_LABELS[opt.category] ?? opt.category;
                   return (
@@ -683,7 +664,7 @@ export function VoiceAgentOverlay() {
             ) : null}
           </Pressable>
 
-          {/* Lower-Third Captions, Quick-Type Bar, and 4-Button Control Dock */}
+          {/* Lower-Third Captions, Quick-Type Bar, and 3-Button Control Dock */}
           <View style={styles.bottomArea}>
             {captionsVisible ? (
               <Pressable
@@ -700,12 +681,19 @@ export function VoiceAgentOverlay() {
             {/* Inline Quick-Type Bar */}
             {typeBarOpen ? (
               <View style={styles.quickTypeBar}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Close text input"
+                  hitSlop={8}
+                  onPress={() => setTypeBarOpen(false)}>
+                  <X size={16} color="#E8F5EE" />
+                </Pressable>
                 <TextInput
                   ref={inputRef}
                   value={draft}
                   onChangeText={setDraft}
                   placeholder="Type a message or command..."
-                  placeholderTextColor="rgba(220, 247, 235, 0.42)"
+                  placeholderTextColor="rgba(220, 247, 235, 0.68)"
                   returnKeyType="send"
                   onSubmitEditing={handleSendDraft}
                   style={styles.quickTypeInput}
@@ -729,7 +717,7 @@ export function VoiceAgentOverlay() {
               </View>
             ) : null}
 
-            {/* Gemini Live 4-Button Bottom Control Dock */}
+
             <View style={styles.dock}>
               <Pressable
                 onPress={togglePause}
@@ -764,22 +752,6 @@ export function VoiceAgentOverlay() {
               </Pressable>
 
               <Pressable
-                onPress={() => setTypeBarOpen((prev) => !prev)}
-                accessibilityRole="button"
-                accessibilityLabel={typeBarOpen ? 'Hide keyboard input' : 'Type a message'}
-                style={({ pressed }) => [
-                  styles.dockBtn,
-                  typeBarOpen && styles.dockBtnActive,
-                  pressed && styles.pressed,
-                ]}>
-                <Keyboard
-                  size={21}
-                  color={typeBarOpen ? Theme.colors.growthBright : '#F2FBF6'}
-                  strokeWidth={2.1}
-                />
-              </Pressable>
-
-              <Pressable
                 onPress={exitLiveSession}
                 accessibilityRole="button"
                 accessibilityLabel="End live voice"
@@ -795,7 +767,7 @@ export function VoiceAgentOverlay() {
       </KeyboardAvoidingView>
 
       {/* Centered Mic / Network Issue Notice */}
-      {micError ? (
+      {micError && !typeBarOpen && !langOpen && !optionsOpen && !isPaused ? (
         <View pointerEvents="box-none" style={styles.centerIssueOverlay}>
           <View style={styles.centerIssueCard}>
             <View style={styles.issueIconBadge}>
@@ -861,7 +833,7 @@ const styles = StyleSheet.create({
   topBarLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
+    justifyContent: 'space-between',
     gap: 7,
     flex: 1,
     minWidth: 0,
@@ -900,28 +872,13 @@ const styles = StyleSheet.create({
     color: '#F2FBF6',
     letterSpacing: -0.2,
   },
-  sarvamBadge: {
-    height: 26,
-    paddingHorizontal: 9,
-    borderRadius: Theme.radii.full,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: withAlpha('#14B8A6', 0.16),
-    borderWidth: 1,
-    borderColor: withAlpha('#5EEAD4', 0.3),
-  },
-  sarvamBadgeText: {
-    fontFamily: Theme.font.bold,
-    fontSize: 10.5,
-    color: '#5EEAD4',
-    letterSpacing: 0.15,
-  },
   langPill: {
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    height: 32,
-    paddingHorizontal: 10,
+    height: 40,
+    paddingHorizontal: 12,
     borderRadius: Theme.radii.full,
     backgroundColor: 'rgba(15, 24, 19, 0.78)',
     borderWidth: 1,
@@ -932,32 +889,35 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(15, 32, 24, 0.92)',
   },
   langPillText: {
+    flexShrink: 1,
     fontFamily: Theme.font.semibold,
-    fontSize: 11.5,
+    fontSize: 13,
     color: '#E8F5EE',
   },
-  ccButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+  optionsButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(15, 24, 19, 0.78)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.1)',
   },
-  ccButtonActive: {
-    borderColor: withAlpha(Theme.colors.growthBright, 0.36),
-    backgroundColor: withAlpha(Theme.colors.growth, 0.16),
+  menuHint: {
+    color: '#B6CFC1',
+    fontFamily: Theme.font.medium,
+    fontSize: 13,
+    lineHeight: 18,
+    paddingHorizontal: 5,
+    paddingVertical: 6,
   },
   /* Inline Language Popover */
   langPopover: {
     position: 'absolute',
-    top: 60,
     left: 18,
     right: 18,
-    maxWidth: 340,
-    maxHeight: 300,
+    maxHeight: 350,
     borderRadius: 20,
     padding: 12,
     backgroundColor: 'rgba(12, 21, 16, 0.96)',
@@ -986,7 +946,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.06)',
   },
   langScroll: {
-    maxHeight: 236,
+    maxHeight: 285,
   },
   langGrid: {
     gap: 5,
@@ -1052,7 +1012,7 @@ const styles = StyleSheet.create({
     fontFamily: Theme.font.medium,
     fontSize: 15,
     lineHeight: 21,
-    color: 'rgba(220, 247, 235, 0.62)',
+    color: 'rgba(220, 247, 235, 0.84)',
     textAlign: 'center',
     letterSpacing: -0.1,
     paddingVertical: 8,
@@ -1099,7 +1059,7 @@ const styles = StyleSheet.create({
   quickTypeSendDisabled: {
     backgroundColor: 'rgba(255, 255, 255, 0.09)',
   },
-  /* 4-Button Bottom Control Dock */
+  /* 3-Button Bottom Control Dock */
   dock: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1116,10 +1076,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.09)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.13)',
-  },
-  dockBtnActive: {
-    backgroundColor: withAlpha(Theme.colors.growth, 0.24),
-    borderColor: withAlpha(Theme.colors.growthBright, 0.45),
   },
   dockBtnPaused: {
     backgroundColor: withAlpha(Theme.colors.growth, 0.22),
